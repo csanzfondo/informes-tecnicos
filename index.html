@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#152847">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Informes">
+<title>Informes técnicos · Fondomóvil</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+/* ====== CONFIGURACIÓN DE FIREBASE ======
+   Pega aquí los datos de tu proyecto (Consola Firebase > Configuración del proyecto > Tus apps > Configuración del SDK).
+   Mientras apiKey esté vacío, la app guarda solo en el dispositivo. */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBbcIBt9ERhCqa5B7SUB7l92aF3yysXIUA",
+  authDomain: "informes-tecnicos-lm.firebaseapp.com",
+  projectId: "informes-tecnicos-lm",
+  storageBucket: "informes-tecnicos-lm.firebasestorage.app",
+  messagingSenderId: "51660629077",
+  appId: "1:51660629077:web:0f574c55e47400742620dc"
+};
+const COLECCION = "informes_tecnicos";
+</script>
+<style>
+:root{
+  --navy:#152847; --green:#3FA535;
+  --bg:#EEF2F7; --surface:#FFFFFF; --surface2:#F5F7FA; --ink:#1A2433; --muted:#5E6B7E; --line:#D5DCE6;
+  --head:#152847; --head-ink:#FFFFFF;
+  --ok:#2E9B4A; --warn:#D99A1E; --bad:#CC4430; --none:#C2CAD6;
+  --focus:#3FA535;
+  color-scheme: light;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0D1524; --surface:#16213A; --surface2:#1B2844; --ink:#E5EAF2; --muted:#9AA7BC; --line:#2B3A58;
+    --head:#0A1222; --none:#3A4A68; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0D1524; --surface:#16213A; --surface2:#1B2844; --ink:#E5EAF2; --muted:#9AA7BC; --line:#2B3A58;
+  --head:#0A1222; --none:#3A4A68; color-scheme: dark;
+}
+html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 70px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow, "Segoe UI", Roboto, Arial, sans-serif;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--head)}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+
+/* Header */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--head);color:var(--head-ink)}
+.top-in{max-width:760px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:12px 16px 10px}
+.brand{font:700 22px/1 "Barlow Condensed", "Arial Narrow", sans-serif;letter-spacing:.2px;margin:0;flex:1}
+.brand small{display:block;font:500 13px/1.3 Barlow, sans-serif;opacity:.75;margin-top:3px;letter-spacing:0}
+.rule{height:4px;background:linear-gradient(90deg,var(--green) 0 34%,transparent 34%)}
+.icon-btn{background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:8px;height:38px;padding:0 12px;cursor:pointer;font-weight:600;font-size:14px}
+
+main{max-width:760px;margin:0 auto;padding:16px 16px 120px}
+.note{font-size:14px;padding:10px 12px;border-radius:8px;background:var(--surface2);border:1px solid var(--line);color:var(--muted);margin-bottom:14px}
+.note.warn{border-color:var(--warn)}
+
+/* List */
+.toolbar{display:flex;gap:10px;margin-bottom:14px}
+.search{flex:1;min-width:0;height:46px;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:0 14px}
+.btn{height:46px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:0 16px;font-weight:600;cursor:pointer;white-space:nowrap}
+.btn.primary{background:var(--green);border-color:var(--green);color:#fff}
+.btn.danger{color:var(--bad);border-color:var(--bad);background:transparent}
+.btn.ghost{background:transparent}
+.meta{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:14px;margin:4px 2px 10px}
+.link{background:none;border:0;color:var(--green);font-weight:600;cursor:pointer;padding:6px 0}
+.cards{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.card{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--navy);border-radius:10px;padding:14px 14px 12px;cursor:pointer;width:100%;text-align:left;display:block}
+:root[data-theme="dark"] .card{border-left-color:var(--green)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .card{border-left-color:var(--green)}}
+.card h3{margin:0;font:700 20px/1.15 "Barlow Condensed", "Arial Narrow", sans-serif}
+.card .sub{color:var(--muted);font-size:14px;margin-top:2px}
+.card .row{display:flex;justify-content:space-between;align-items:flex-end;margin-top:10px;gap:10px}
+.lights{display:flex;gap:4px}
+.lights i{width:22px;height:8px;border-radius:2px;background:var(--none)}
+.lights i.v0{background:var(--ok)} .lights i.v1{background:var(--warn)} .lights i.v2{background:var(--bad)}
+.tag{font-size:13px;color:var(--muted)}
+.empty{text-align:center;padding:48px 16px;color:var(--muted)}
+.empty h2{font:700 24px/1.2 "Barlow Condensed", sans-serif;color:var(--ink);margin:0 0 6px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin:16px 2px 0}
+.legend span::before{content:"";display:inline-block;width:14px;height:8px;border-radius:2px;margin-right:6px;vertical-align:middle;background:var(--c)}
+
+/* Form */
+.sec{background:var(--surface);border:1px solid var(--line);border-radius:12px;margin-bottom:14px;overflow:hidden}
+.sec > h2{margin:0;padding:12px 16px;font:700 19px/1.2 "Barlow Condensed", sans-serif;background:var(--surface2);border-bottom:1px solid var(--line)}
+.sec-body{padding:14px 16px 16px;display:grid;gap:14px}
+label.f{display:grid;gap:5px;font-weight:600;font-size:14px}
+.f input,.f select,.f textarea{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:11px 12px;font-weight:400;font-size:16px}
+.f textarea{min-height:64px;resize:vertical}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.area{display:grid;gap:8px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.area:last-child{border-bottom:0;padding-bottom:0}
+.area > strong{font-size:15px}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg label{flex:1;position:relative}
+.seg input{position:absolute;opacity:0;inset:0}
+.seg span{display:block;text-align:center;padding:9px 4px;font-size:14px;font-weight:600;cursor:pointer;border-right:1px solid var(--line);color:var(--muted)}
+.seg label:last-child span{border-right:0}
+.seg input:focus-visible + span{outline:3px solid var(--focus);outline-offset:-3px}
+.seg input:checked + span{color:#fff;background:var(--navy)}
+.seg.area-v input[value="0"]:checked + span{background:var(--ok)}
+.seg.area-v input[value="1"]:checked + span{background:var(--warn)}
+.seg.area-v input[value="2"]:checked + span{background:var(--bad)}
+.obs{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:10px 12px;min-height:44px;resize:vertical;font-size:16px}
+.inc{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:10px;background:var(--surface2)}
+.inc-head{display:flex;justify-content:space-between;align-items:center}
+.inc-head b{font:700 18px/1 "Barlow Condensed", sans-serif}
+.rm{background:none;border:0;color:var(--bad);font-weight:600;cursor:pointer;padding:6px}
+.total{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:8px;background:var(--surface2);font-weight:600}
+.total b{font:700 26px/1 "Barlow Condensed", sans-serif}
+
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--surface);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px))}
+.bar-in{max-width:760px;margin:0 auto;display:flex;gap:10px}
+.bar-in .btn{flex:1}
+.bar-in .btn.primary{flex:2}
+
+/* Detail */
+.dhead h2{font:700 30px/1.1 "Barlow Condensed", sans-serif;margin:4px 0 2px}
+.dhead p{margin:0;color:var(--muted)}
+.kv{display:grid;grid-template-columns:minmax(120px,38%) 1fr;border-top:1px solid var(--line)}
+.kv > div{padding:9px 0;border-bottom:1px solid var(--line)}
+.kv > div:nth-child(odd){color:var(--muted);font-size:14px;padding-right:10px}
+.drow{padding:10px 0;border-bottom:1px solid var(--line)}
+.drow:last-child{border-bottom:0}
+.drow .h{display:flex;justify-content:space-between;gap:10px;font-weight:600}
+.drow p{margin:4px 0 0;color:var(--muted);white-space:pre-wrap}
+.pill{font-size:13px;font-weight:600;padding:2px 9px;border-radius:20px;background:var(--surface2);border:1px solid var(--line);white-space:nowrap}
+.pill.v0{background:var(--ok);border-color:var(--ok);color:#fff}
+.pill.v1{background:var(--warn);border-color:var(--warn);color:#fff}
+.pill.v2{background:var(--bad);border-color:var(--bad);color:#fff}
+.hint{margin:0;color:var(--muted);font-size:14px}
+.sigwrap{position:relative;background:#fff;border:1px dashed var(--muted);border-radius:10px;height:180px}
+.sigwrap canvas{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair;border-radius:10px}
+.sigph{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;color:#8A95A6;pointer-events:none;font-size:15px}
+.sigrow{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.sigimg{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center}
+.sigimg img{max-width:100%;max-height:160px}
+.signed{font-size:13px;font-weight:600;color:var(--warn);margin-top:3px}
+.signed.ok{color:var(--ok)}
+.toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 16px;border-radius:8px;font-weight:600;z-index:20;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+@media (max-width:420px){.grid2{grid-template-columns:1fr}.seg span{font-size:13px}}
+@media (prefers-reduced-motion: reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <h1 class="brand">Informes técnicos<small>Grupo Fondomóvil · Chapa y pintura</small></h1>
+    <button class="icon-btn" id="btnExport" hidden>Excel</button>
+  </div>
+  <div class="rule"></div>
+</header>
+<main id="app"></main>
+<div id="barSlot"></div>
+
+<script>
+(() => {
+const AREAS = [["instalaciones","Instalaciones y equipamiento"],["clima","Clima laboral"],["organizacion","Organización y mando"],["carga","Carga de trabajo"],["consumos","Consumos"]];
+const VAL_AREA = ["Bien","Mejorable","Crítico"];
+const PRODUCTOS = [["pintura","Pintura"],["anexos","Anexos"],["abrasivos","Abrasivos"],["otros","Otros"]];
+const VAL_CONS = ["Sin consumo","Bajo","Medio","Alto"];
+const TIPOS = ["Seguimiento","Comercial","Formación","Incidencia técnica","Puesta en marcha","Otra"];
+const CRIT = ["Baja","Media","Alta"];
+const ESTADOS = ["Abierta","En curso","Resuelta"];
+const LS_ITEMS = "it-informes", LS_DRAFT = "it-borrador", LS_ASESOR = "it-asesor";
+
+const app = document.getElementById("app");
+const barSlot = document.getElementById("barSlot");
+const btnExport = document.getElementById("btnExport");
+
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ls = {
+  get(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k){ try { localStorage.removeItem(k); } catch {} }
+};
+const fmtDate = s => { if(!s) return "Sin fecha"; const [y,m,d] = s.split("-"); return `${d}/${m}/${y}`; };
+const today = () => new Date().toISOString().slice(0,10);
+
+/* ---------- Store: base de datos compartida, con respaldo local ---------- */
+const S = { mode:"loading", items:[], col:null, readOnly:false, slow:false };
+let view = { name:"list", id:null };
+let search = "";
+
+function setItems(arr){
+  S.items = arr.slice().sort((a,b) => (b.fecha||"").localeCompare(a.fecha||"") || (b.updatedAt||0)-(a.updatedAt||0));
+  if (view.name !== "form") render();
+}
+function useLocal(){
+  S.mode = "local"; S.col = null;
+  setItems(ls.get(LS_ITEMS, []));
+}
+async function initStore(){
+  const timer = setTimeout(() => { if (S.mode === "loading"){ S.slow = true; render(); } }, 10000);
+  if (FIREBASE_CONFIG.apiKey && window.firebase){
+    try {
+      firebase.initializeApp(FIREBASE_CONFIG);
+      const fdb = firebase.firestore();
+      try { await fdb.enablePersistence({ synchronizeTabs:true }); } catch {}
+      S.fb = true; S.col = fdb.collection(COLECCION);
+      S.col.onSnapshot({ includeMetadataChanges:true }, snap => {
+        if (!snap.metadata.fromCache){ clearTimeout(timer); S.slow = false; }
+        S.mode = "db";
+        setItems(snap.docs.map(d => ({ id:d.id, ...d.data() })));
+      }, err => { clearTimeout(timer); S.mode = "db-error"; S.slow = false; if (view.name !== "form") render(); });
+      return;
+    } catch (e) { console.error(e); }
+  }
+  let db = null, user = null;
+  try { db = window.claude && window.claude.use ? await window.claude.use("db") : null; } catch { db = null; }
+  try { user = window.claude && window.claude.use ? await window.claude.use("user") : null; } catch {}
+  if (!db){ clearTimeout(timer); useLocal(); return; }
+  if (user){ try { const c = await user.can("data.write"); if (c === false) S.readOnly = true; } catch {} }
+  S.col = db.collection("informes");
+  S.col.onSnapshot(snap => {
+    if (!snap.metadata.fromCache){ clearTimeout(timer); S.slow = false; }
+    S.mode = "db";
+    setItems(snap.docs.map(d => ({ id:d.id, ...d.data() })));
+  }, err => {
+    clearTimeout(timer);
+    S.mode = "db-error"; S.slow = false;
+    if (view.name !== "form") render();
+  });
+}
+
+async function saveReport(data, id){
+  data.updatedAt = Date.now();
+  if (S.col && S.fb){
+    if (!id) data.createdAt = data.updatedAt;
+    const ref = id ? S.col.doc(id) : S.col.doc();
+    ref.set(data).catch(err => toast(err && err.code === "permission-denied" ? "Firebase ha rechazado el guardado: revisa las reglas de Firestore" : "No se ha podido sincronizar el informe"));
+    return ref.id;
+  }
+  if (S.col){
+    if (id){ await S.col.doc(id).set(data); return id; }
+    data.createdAt = data.updatedAt;
+    const ref = S.col.doc(); await ref.set(data); return ref.id;
+  }
+  const items = ls.get(LS_ITEMS, []);
+  if (id){ const i = items.findIndex(x => x.id === id); items[i] = { ...data, id }; }
+  else { id = "L" + Date.now().toString(36); data.createdAt = data.updatedAt; items.push({ ...data, id }); }
+  ls.set(LS_ITEMS, items); setItems(items); return id;
+}
+async function deleteReport(id){
+  if (S.col && S.fb){ S.col.doc(id).delete().catch(() => toast("No se ha podido eliminar en el servidor")); return; }
+  if (S.col){ await S.col.doc(id).delete(); return; }
+  const items = ls.get(LS_ITEMS, []).filter(x => x.id !== id);
+  ls.set(LS_ITEMS, items); setItems(items);
+}
+
+function toast(msg){
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
+}
+
+/* ---------- Vista: lista ---------- */
+function lights(r){
+  return `<div class="lights" aria-label="Valoración por áreas">${AREAS.map(([k,l]) => {
+    const v = r.areas?.[k]?.val; return `<i class="${v===""||v==null?"":"v"+v}" title="${esc(l)}: ${esc(VAL_AREA[v]||"Sin valorar")}"></i>`;
+  }).join("")}</div>`;
+}
+function renderList(){
+  barSlot.innerHTML = "";
+  btnExport.hidden = !(S.items.length && window.XLSX);
+  const q = search.trim().toLowerCase();
+  const list = S.items.filter(r => !q || [r.cliente,r.centro,r.asesor,r.tipoVisita,r.interlocutores].join(" ").toLowerCase().includes(q));
+  let notes = "";
+  if (S.mode === "loading") notes = `<div class="note">${S.slow ? "No se puede conectar con la base de datos todavía. Sigue intentándolo…" : "Cargando informes…"}</div>`;
+  if (S.mode === "local") notes = `<div class="note warn">Modo local: los informes se guardan solo en este dispositivo. Configura Firebase para compartirlos con el equipo.</div>`;
+  if (S.mode === "db-error") notes = `<div class="note warn">No se puede leer la base de datos. Si persiste, revisa las reglas de Firestore o recarga la página.</div>`;
+  if (S.readOnly) notes += `<div class="note">Tienes acceso de solo lectura.</div>`;
+
+  const canWrite = !S.readOnly && S.mode !== "db-error";
+  app.innerHTML = `
+    ${notes}
+    <div class="toolbar">
+      <input class="search" id="q" type="search" placeholder="Buscar cliente, centro, asesor…" value="${esc(search)}" aria-label="Buscar informes">
+      ${canWrite ? `<button class="btn primary" id="btnNew">Nuevo informe</button>` : ""}
+    </div>
+    ${S.items.length ? `<div class="meta"><span>${list.length} de ${S.items.length} informes</span></div>` : ""}
+    ${S.items.length === 0 && S.mode !== "loading" ? `
+      <div class="empty"><h2>Aún no hay informes</h2><p>Crea el primero después de la visita al taller. Se guarda al momento y lo puedes exportar a Excel.</p></div>` : ""}
+    <ul class="cards">${list.map(r => `
+      <li><button class="card" data-id="${esc(r.id)}">
+        <h3>${esc(r.cliente || "Cliente sin nombre")}</h3>
+        <div class="sub">${esc(r.centro || "Sin centro")} · ${esc(fmtDate(r.fecha))}</div>
+        <div class="signed ${r.firma ? "ok" : ""}">${r.firma ? "Firmado por " + esc(r.firmaNombre || "cliente") : "Pendiente de firma"}</div>
+        <div class="row">${lights(r)}<span class="tag">${esc(r.tipoVisita || "")}${r.asesor ? " · " + esc(r.asesor) : ""}</span></div>
+      </button></li>`).join("")}
+    </ul>
+    ${S.items.length ? `<div class="legend"><span style="--c:var(--ok)">Bien</span><span style="--c:var(--warn)">Mejorable</span><span style="--c:var(--bad)">Crítico</span><span style="--c:var(--none)">Sin valorar</span></div>` : ""}
+  `;
+  const qi = document.getElementById("q");
+  qi.addEventListener("input", e => { search = e.target.value; const pos = e.target.selectionStart; renderList(); const n = document.getElementById("q"); n.focus(); n.setSelectionRange(pos,pos); });
+  document.getElementById("btnNew")?.addEventListener("click", () => go("form", null));
+  app.querySelectorAll(".card").forEach(c => c.addEventListener("click", () => go("detail", c.dataset.id)));
+}
+
+/* ---------- Vista: formulario ---------- */
+function blank(){
+  return { cliente:"", centro:"", fecha:today(), asesor:ls.get(LS_ASESOR,"Luis Maldonado"), tipoVisita:"Seguimiento", interlocutores:"",
+    areas:Object.fromEntries(AREAS.map(([k]) => [k,{val:"",obs:""}])),
+    incidencias:[], pintores:"", aprendices:"",
+    consumos:Object.fromEntries(PRODUCTOS.map(([k]) => [k,{val:"",obs:""}])) };
+}
+function segHTML(name, opts, val, cls){
+  return `<div class="seg ${cls||""}" role="radiogroup">${opts.map((o,i) => `
+    <label><input type="radio" name="${name}" value="${i}" ${String(val)===String(i)?"checked":""}><span>${esc(o)}</span></label>`).join("")}</div>`;
+}
+function incHTML(inc, i){
+  return `<div class="inc" data-i="${i}">
+    <div class="inc-head"><b>Ref. I-${String(i+1).padStart(2,"0")}</b><button type="button" class="rm" data-rm="${i}">Quitar</button></div>
+    <label class="f">Equipo / zona<input data-k="equipo" value="${esc(inc.equipo)}" placeholder="Cabina, compresor, zona de preparación…"></label>
+    <label class="f">Incidencia detectada<textarea data-k="incidencia">${esc(inc.incidencia)}</textarea></label>
+    <label class="f">Impacto en el trabajo<textarea data-k="impacto">${esc(inc.impacto)}</textarea></label>
+    <div class="grid2">
+      <label class="f">Criticidad<select data-k="criticidad">${CRIT.map(c => `<option ${inc.criticidad===c?"selected":""}>${c}</option>`).join("")}</select></label>
+      <label class="f">Estado<select data-k="estado">${ESTADOS.map(c => `<option ${inc.estado===c?"selected":""}>${c}</option>`).join("")}</select></label>
+    </div>
+  </div>`;
+}
+function renderForm(id){
+  btnExport.hidden = true;
+  const existing = id ? S.items.find(x => x.id === id) : null;
+  const draft = !id ? ls.get(LS_DRAFT, null) : null;
+  const r = JSON.parse(JSON.stringify(existing || draft || blank()));
+  r.areas = r.areas || blank().areas; r.consumos = r.consumos || blank().consumos; r.incidencias = r.incidencias || [];
+
+  app.innerHTML = `
+    ${draft && !id ? `<div class="note">Se ha recuperado un borrador sin guardar. <button class="link" id="discard">Empezar de cero</button></div>` : ""}
+    <form id="f" novalidate>
+      <section class="sec"><h2>1. Acción técnica</h2><div class="sec-body">
+        <label class="f">Cliente<input name="cliente" value="${esc(r.cliente)}" required autocomplete="off"></label>
+        <label class="f">Centro / instalación<input name="centro" value="${esc(r.centro)}"></label>
+        <div class="grid2">
+          <label class="f">Fecha acción<input type="date" name="fecha" value="${esc(r.fecha)}"></label>
+          <label class="f">Tipo de visita<select name="tipoVisita">${TIPOS.map(t => `<option ${r.tipoVisita===t?"selected":""}>${t}</option>`).join("")}</select></label>
+        </div>
+        <label class="f">Asesor técnico<input name="asesor" value="${esc(r.asesor)}"></label>
+        <label class="f">Interlocutores<input name="interlocutores" value="${esc(r.interlocutores)}" placeholder="Jefe de taller, gerente…"></label>
+      </div></section>
+
+      <section class="sec"><h2>2. Diagnóstico general por áreas</h2><div class="sec-body">
+        ${AREAS.map(([k,l]) => `<div class="area"><strong>${l}</strong>
+          ${segHTML("a_"+k, VAL_AREA, r.areas[k]?.val, "area-v")}
+          <textarea class="obs" name="ao_${k}" placeholder="Observación" aria-label="Observación ${esc(l)}">${esc(r.areas[k]?.obs)}</textarea></div>`).join("")}
+      </div></section>
+
+      <section class="sec"><h2>3. Instalaciones y equipamiento</h2><div class="sec-body">
+        <div id="incs" style="display:grid;gap:10px">${r.incidencias.map(incHTML).join("")}</div>
+        <button type="button" class="btn" id="addInc">Añadir incidencia</button>
+      </div></section>
+
+      <section class="sec"><h2>4. Personal y organización · Plantilla</h2><div class="sec-body">
+        <div class="grid2">
+          <label class="f">Pintores<input type="number" inputmode="numeric" min="0" name="pintores" value="${esc(r.pintores)}"></label>
+          <label class="f">Aprendices<input type="number" inputmode="numeric" min="0" name="aprendices" value="${esc(r.aprendices)}"></label>
+        </div>
+        <div class="total"><span>Total</span><b id="tot">0</b></div>
+      </div></section>
+
+      <section class="sec"><h2>5. Consumo de otras marcas</h2><div class="sec-body">
+        ${PRODUCTOS.map(([k,l]) => `<div class="area"><strong>${l}</strong>
+          ${segHTML("c_"+k, VAL_CONS, r.consumos[k]?.val)}
+          <textarea class="obs" name="co_${k}" placeholder="Marca, observación…" aria-label="Observación ${esc(l)}">${esc(r.consumos[k]?.obs)}</textarea></div>`).join("")}
+      </div></section>
+
+      <section class="sec"><h2>6. Conformidad del cliente</h2><div class="sec-body">
+        <p class="hint">Firma de la persona del taller que confirma que se ha realizado la visita.</p>
+        <label class="f">Nombre de quien firma<input name="firmaNombre" value="${esc(r.firmaNombre)}" autocomplete="off" placeholder="Nombre y apellidos"></label>
+        <div class="sigwrap"><canvas id="sig" aria-label="Zona de firma"></canvas><span class="sigph" id="sigph">Firma aquí con el dedo</span></div>
+        <div class="sigrow"><span class="tag" id="sigdate"></span><button type="button" class="link" id="sigclear">Borrar firma</button></div>
+      </div></section>
+    </form>`;
+
+  barSlot.innerHTML = `<div class="bar"><div class="bar-in">
+    <button class="btn ghost" id="cancel">Cancelar</button>
+    <button class="btn primary" id="save">${id ? "Guardar cambios" : "Guardar informe"}</button></div></div>`;
+
+  const f = document.getElementById("f");
+  const incs = document.getElementById("incs");
+  const tot = document.getElementById("tot");
+  const updTot = () => { tot.textContent = (+f.pintores.value||0) + (+f.aprendices.value||0); };
+  updTot();
+
+  /* Firma */
+  const cv = document.getElementById("sig"), ph = document.getElementById("sigph"), sigdate = document.getElementById("sigdate");
+  const ctx = cv.getContext("2d");
+  let sigData = typeof r.firma === "string" && r.firma.startsWith("data:image/png;base64,") ? r.firma : "";
+  let sigFecha = sigData ? (r.firmaFecha || null) : null, drawing = false, last = null;
+  const showSig = () => { sigdate.textContent = sigFecha ? "Firmado el " + new Date(sigFecha).toLocaleString("es-ES", { dateStyle:"short", timeStyle:"short" }) : ""; ph.hidden = !!sigData; };
+  function sizeCanvas(){
+    const w = cv.clientWidth, h = cv.clientHeight, d = window.devicePixelRatio || 1;
+    cv.width = Math.round(w*d); cv.height = Math.round(h*d); ctx.setTransform(d,0,0,d,0,0);
+    ctx.lineWidth = 2.4; ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.strokeStyle = "#152847"; ctx.fillStyle = "#152847";
+    if (sigData){ const img = new Image(); img.onload = () => { const s = Math.min(w/img.width, h/img.height); ctx.drawImage(img, (w-img.width*s)/2, (h-img.height*s)/2, img.width*s, img.height*s); }; img.src = sigData; }
+  }
+  function exportSig(){
+    const s = Math.min(1, 600/cv.width), o = document.createElement("canvas");
+    o.width = Math.round(cv.width*s); o.height = Math.round(cv.height*s);
+    const c = o.getContext("2d"); c.fillStyle = "#fff"; c.fillRect(0,0,o.width,o.height); c.drawImage(cv,0,0,o.width,o.height);
+    return o.toDataURL("image/png");
+  }
+  const pos = e => { const b = cv.getBoundingClientRect(); return [e.clientX-b.left, e.clientY-b.top]; };
+  cv.addEventListener("pointerdown", e => { e.preventDefault(); drawing = true; cv.setPointerCapture(e.pointerId); last = pos(e); ctx.beginPath(); ctx.arc(last[0], last[1], 1.2, 0, Math.PI*2); ctx.fill(); ph.hidden = true; });
+  cv.addEventListener("pointermove", e => { if (!drawing) return; const p = pos(e); ctx.beginPath(); ctx.moveTo(last[0], last[1]); ctx.lineTo(p[0], p[1]); ctx.stroke(); last = p; });
+  const endSig = () => { if (!drawing) return; drawing = false; sigData = exportSig(); sigFecha = Date.now(); showSig(); saveDraft(); };
+  cv.addEventListener("pointerup", endSig); cv.addEventListener("pointercancel", endSig);
+  document.getElementById("sigclear").addEventListener("click", () => { sigData = ""; sigFecha = null; ctx.clearRect(0,0,cv.width,cv.height); showSig(); saveDraft(); });
+  sizeCanvas(); showSig();
+  window.onresize = () => { if (cv.isConnected) sizeCanvas(); };
+
+  function collect(){
+    const val = n => f.querySelector(`[name="${n}"]:checked`)?.value ?? "";
+    return {
+      cliente:f.cliente.value.trim(), centro:f.centro.value.trim(), fecha:f.fecha.value, asesor:f.asesor.value.trim(),
+      tipoVisita:f.tipoVisita.value, interlocutores:f.interlocutores.value.trim(),
+      areas:Object.fromEntries(AREAS.map(([k]) => [k,{ val:val("a_"+k), obs:f["ao_"+k].value.trim() }])),
+      incidencias:[...incs.querySelectorAll(".inc")].map(el => Object.fromEntries([...el.querySelectorAll("[data-k]")].map(x => [x.dataset.k, x.value.trim()]))),
+      pintores:f.pintores.value, aprendices:f.aprendices.value,
+      consumos:Object.fromEntries(PRODUCTOS.map(([k]) => [k,{ val:val("c_"+k), obs:f["co_"+k].value.trim() }])),
+      firmaNombre:f.firmaNombre.value.trim(), firma:sigData, firmaFecha:sigFecha
+    };
+  }
+  let dt; const saveDraft = () => { if (id) return; clearTimeout(dt); dt = setTimeout(() => ls.set(LS_DRAFT, collect()), 400); };
+  f.addEventListener("input", () => { updTot(); saveDraft(); });
+  f.addEventListener("change", saveDraft);
+  const renumber = () => incs.querySelectorAll(".inc").forEach((el,i) => { el.dataset.i = i; el.querySelector("b").textContent = "Ref. I-" + String(i+1).padStart(2,"0"); el.querySelector(".rm").dataset.rm = i; });
+  document.getElementById("addInc").addEventListener("click", () => {
+    const n = incs.querySelectorAll(".inc").length;
+    incs.insertAdjacentHTML("beforeend", incHTML({criticidad:"Media", estado:"Abierta"}, n));
+    incs.lastElementChild.querySelector("input").focus(); saveDraft();
+  });
+  incs.addEventListener("click", e => { const b = e.target.closest("[data-rm]"); if (!b) return; b.closest(".inc").remove(); renumber(); saveDraft(); });
+  document.getElementById("discard")?.addEventListener("click", () => { ls.del(LS_DRAFT); renderForm(null); });
+  document.getElementById("cancel").addEventListener("click", () => go(id ? "detail" : "list", id));
+  document.getElementById("save").addEventListener("click", async (e) => {
+    const data = collect();
+    if (!data.cliente){ f.cliente.focus(); toast("Indica el cliente para guardar"); return; }
+    if (data.firma && !data.firmaNombre){ f.firmaNombre.focus(); toast("Indica el nombre de quien firma"); return; }
+    e.target.disabled = true;
+    try {
+      const newId = await saveReport(data, id);
+      if (data.asesor) ls.set(LS_ASESOR, data.asesor);
+      if (!id) ls.del(LS_DRAFT);
+      toast(id ? "Cambios guardados" : "Informe guardado");
+      go("detail", newId);
+    } catch (err) {
+      e.target.disabled = false;
+      if (err && err.code === "invalid_argument"){ S.readOnly = true; toast("No tienes permiso para guardar en esta base de datos"); }
+      else if (err && err.code === "quota_exceeded") toast("La base de datos está llena. Exporta y elimina informes antiguos.");
+      else toast("No se ha podido guardar. Revisa la conexión e inténtalo de nuevo.");
+    }
+  });
+}
+
+/* ---------- Vista: detalle ---------- */
+function renderDetail(id){
+  btnExport.hidden = true;
+  const r = S.items.find(x => x.id === id);
+  if (!r){ if (S.col && S.mode !== "db-error"){ barSlot.innerHTML=""; app.innerHTML = `<div class="note">Guardando informe…</div>`; return; } go("list"); return; }
+  const tot = (+r.pintores||0) + (+r.aprendices||0);
+  const canWrite = !S.readOnly && S.mode !== "db-error";
+  app.innerHTML = `
+    <button class="link" id="back">‹ Todos los informes</button>
+    <div class="dhead"><h2>${esc(r.cliente)}</h2><p>${esc(r.centro || "Sin centro")} · ${esc(fmtDate(r.fecha))}</p></div>
+    <div style="height:14px"></div>
+    <section class="sec"><h2>1. Acción técnica</h2><div class="sec-body">
+      <div class="kv">
+        <div>Asesor técnico</div><div>${esc(r.asesor || "—")}</div>
+        <div>Tipo de visita</div><div>${esc(r.tipoVisita || "—")}</div>
+        <div>Interlocutores</div><div>${esc(r.interlocutores || "—")}</div>
+      </div></div></section>
+    <section class="sec"><h2>2. Diagnóstico general por áreas</h2><div class="sec-body" style="gap:0">
+      ${AREAS.map(([k,l]) => { const a = r.areas?.[k] || {}; return `<div class="drow"><div class="h"><span>${l}</span><span class="pill ${a.val!==""&&a.val!=null?"v"+a.val:""}">${esc(VAL_AREA[a.val] || "Sin valorar")}</span></div>${a.obs?`<p>${esc(a.obs)}</p>`:""}</div>`; }).join("")}
+    </div></section>
+    <section class="sec"><h2>3. Instalaciones y equipamiento</h2><div class="sec-body" style="gap:0">
+      ${(r.incidencias||[]).length ? r.incidencias.map((x,i) => `<div class="drow">
+        <div class="h"><span>I-${String(i+1).padStart(2,"0")} · ${esc(x.equipo || "Sin equipo")}</span><span class="pill ${x.criticidad==="Alta"?"v2":x.criticidad==="Media"?"v1":"v0"}">${esc(x.criticidad)}</span></div>
+        ${x.incidencia?`<p>${esc(x.incidencia)}</p>`:""}${x.impacto?`<p>Impacto: ${esc(x.impacto)}</p>`:""}
+        <p>Estado: ${esc(x.estado)}</p></div>`).join("") : `<p style="margin:0;color:var(--muted)">Sin incidencias registradas.</p>`}
+    </div></section>
+    <section class="sec"><h2>4. Plantilla</h2><div class="sec-body">
+      <div class="kv"><div>Pintores</div><div>${esc(r.pintores || 0)}</div><div>Aprendices</div><div>${esc(r.aprendices || 0)}</div><div>Total</div><div><b>${tot}</b></div></div>
+    </div></section>
+    <section class="sec"><h2>5. Consumo de otras marcas</h2><div class="sec-body" style="gap:0">
+      ${PRODUCTOS.map(([k,l]) => { const c = r.consumos?.[k] || {}; return `<div class="drow"><div class="h"><span>${l}</span><span class="pill">${esc(VAL_CONS[c.val] || "Sin valorar")}</span></div>${c.obs?`<p>${esc(c.obs)}</p>`:""}</div>`; }).join("")}
+    </div></section>
+    <section class="sec"><h2>6. Conformidad del cliente</h2><div class="sec-body">
+      ${typeof r.firma === "string" && r.firma.startsWith("data:image/png;base64,") ? `<div class="sigimg"><img src="${esc(r.firma)}" alt="Firma de ${esc(r.firmaNombre)}"></div>
+      <div class="kv"><div>Firmado por</div><div>${esc(r.firmaNombre || "—")}</div><div>Fecha de firma</div><div>${esc(r.firmaFecha ? new Date(r.firmaFecha).toLocaleString("es-ES", { dateStyle:"short", timeStyle:"short" }) : "—")}</div></div>` : `<p style="margin:0;color:var(--muted)">Pendiente de firma del cliente.</p>`}
+    </div></section>`;
+  barSlot.innerHTML = canWrite ? `<div class="bar"><div class="bar-in">
+    <button class="btn danger" id="del">Eliminar</button>
+    <button class="btn primary" id="edit">Editar informe</button></div></div>` : "";
+  document.getElementById("back").addEventListener("click", () => go("list"));
+  document.getElementById("edit")?.addEventListener("click", () => go("form", id));
+  document.getElementById("del")?.addEventListener("click", async () => {
+    if (!confirm(`¿Eliminar el informe de ${r.cliente}? No se puede deshacer.`)) return;
+    try { await deleteReport(id); toast("Informe eliminado"); go("list"); }
+    catch { toast("No se ha podido eliminar. Inténtalo de nuevo."); }
+  });
+}
+
+/* ---------- Exportar a Excel ---------- */
+let downloads = null;
+btnExport.addEventListener("click", async () => {
+  if (!window.XLSX) return;
+  const rows = S.items.map(r => {
+    const o = { "ID":r.id, "Fecha":r.fecha, "Cliente":r.cliente, "Centro / instalación":r.centro, "Asesor técnico":r.asesor, "Tipo de visita":r.tipoVisita, "Interlocutores":r.interlocutores };
+    AREAS.forEach(([k,l]) => { o[l+" · Valoración"] = VAL_AREA[r.areas?.[k]?.val] || ""; o[l+" · Observación"] = r.areas?.[k]?.obs || ""; });
+    o["Pintores"] = +r.pintores || 0; o["Aprendices"] = +r.aprendices || 0; o["Total plantilla"] = o["Pintores"] + o["Aprendices"];
+    PRODUCTOS.forEach(([k,l]) => { o["Otras marcas "+l+" · Valoración"] = VAL_CONS[r.consumos?.[k]?.val] || ""; o["Otras marcas "+l+" · Observación"] = r.consumos?.[k]?.obs || ""; });
+    o["Firmado"] = r.firma ? "Sí" : "No";
+    o["Firmado por"] = r.firmaNombre || "";
+    o["Fecha firma"] = r.firmaFecha ? new Date(r.firmaFecha).toLocaleString("es-ES") : "";
+    o["Nº incidencias"] = (r.incidencias||[]).length;
+    o["Última modificación"] = r.updatedAt ? new Date(r.updatedAt).toLocaleString("es-ES") : "";
+    return o;
+  });
+  const inc = [];
+  S.items.forEach(r => (r.incidencias||[]).forEach((x,i) => inc.push({ "ID informe":r.id, "Fecha":r.fecha, "Cliente":r.cliente, "Centro":r.centro, "Ref.":"I-"+String(i+1).padStart(2,"0"), "Equipo / zona":x.equipo, "Incidencia detectada":x.incidencia, "Impacto en el trabajo":x.impacto, "Criticidad":x.criticidad, "Estado":x.estado })));
+  const wb = XLSX.utils.book_new();
+  const ws1 = XLSX.utils.json_to_sheet(rows);
+  ws1["!cols"] = Object.keys(rows[0]||{}).map(k => ({ wch: Math.min(40, Math.max(12, k.length + 2)) }));
+  XLSX.utils.book_append_sheet(wb, ws1, "Informes");
+  const ws2 = XLSX.utils.json_to_sheet(inc.length ? inc : [{ "ID informe":"", "Fecha":"", "Cliente":"", "Centro":"", "Ref.":"", "Equipo / zona":"", "Incidencia detectada":"", "Impacto en el trabajo":"", "Criticidad":"", "Estado":"" }]);
+  ws2["!cols"] = [14,11,24,20,7,20,40,40,10,10].map(w => ({ wch:w }));
+  XLSX.utils.book_append_sheet(wb, ws2, "Incidencias");
+  const buf = XLSX.write(wb, { bookType:"xlsx", type:"array" });
+  const name = `Informes_tecnicos_${today()}.xlsx`;
+  if (downloads){
+    try { await downloads.save({ filename:name, data:buf }); toast("Excel descargado"); }
+    catch (e) { if (e && e.code !== "declined") toast("No se ha podido descargar el Excel aquí."); }
+  } else {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([buf])); a.download = name; a.click();
+  }
+});
+
+/* ---------- Navegación ---------- */
+function go(name, id){ view = { name, id:id||null }; render(); window.scrollTo(0,0); }
+function render(){
+  if (view.name === "form") renderForm(view.id);
+  else if (view.name === "detail") renderDetail(view.id);
+  else renderList();
+}
+
+render();
+initStore();
+(async () => { try { downloads = window.claude && window.claude.use ? await window.claude.use("downloads") : null; } catch {} if (view.name === "list") renderList(); })();
+})();
+</script>
+</body>
+</html>
