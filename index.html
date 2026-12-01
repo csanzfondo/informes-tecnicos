@@ -27,6 +27,13 @@ const FIREBASE_CONFIG = {
   appId: "1:51660629077:web:0f574c55e47400742620dc"
 };
 const COLECCION = "informes_tecnicos";
+
+/* ====== AVISOS POR CORREO ======
+   EMAIL_GESTOR: correo por defecto de quien gestiona las incidencias (se puede cambiar en Ajustes).
+   EMAILJS: si rellenas estos tres datos (cuenta gratuita en emailjs.com), el correo sale solo al guardar.
+   Si los dejas vacíos, el informe muestra un botón que abre la app de correo del móvil con el mensaje preparado. */
+const EMAIL_GESTOR = "luis.maldonado@argacolor.com";
+const EMAILJS = { serviceId: "", templateId: "", publicKey: "" };
 </script>
 <style>
 :root{
@@ -151,6 +158,22 @@ label.f{display:grid;gap:5px;font-weight:600;font-size:14px}
 .sigimg img{max-width:100%;max-height:160px}
 .signed{font-size:13px;font-weight:600;color:var(--warn);margin-top:3px}
 .signed.ok{color:var(--ok)}
+.tabs{max-width:760px;margin:0 auto;display:flex;gap:4px;padding:0 10px}
+.tabs[hidden]{display:none}
+.tabs button{background:none;border:0;color:rgba(255,255,255,.68);font-weight:600;font-size:15px;padding:6px 12px 9px;cursor:pointer;border-bottom:3px solid transparent}
+.tabs button.on{color:#fff;border-bottom-color:var(--green)}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px}
+@media (min-width:560px){.stats.four{grid-template-columns:repeat(4,1fr)}}
+.stats > div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stats b{display:block;font:700 32px/1 "Barlow Condensed", sans-serif}
+.stats span{font-size:13px;color:var(--muted)}
+.count{font-size:13px;color:var(--muted);white-space:nowrap}
+.count b{font:700 24px/1 "Barlow Condensed", sans-serif;color:var(--ink)}
+.warnTxt{color:var(--warn);font-weight:600}
+.yearsel{flex:0 0 auto;width:auto}
+.rowbtn{display:block;width:100%;background:none;border:0;border-bottom:1px solid var(--line);text-align:left;cursor:pointer;padding:10px 0;color:inherit}
+.rowbtn:last-child{border-bottom:0}
+.notify{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 16px;border-radius:8px;font-weight:600;z-index:20;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 @media (max-width:420px){.grid2{grid-template-columns:1fr}.seg span{font-size:13px}}
 @media (prefers-reduced-motion: reduce){*{scroll-behavior:auto!important}}
@@ -161,7 +184,9 @@ label.f{display:grid;gap:5px;font-weight:600;font-size:14px}
   <div class="top-in">
     <h1 class="brand">Informes técnicos<small>Grupo Fondomóvil · Chapa y pintura</small></h1>
     <button class="icon-btn" id="btnExport" hidden>Excel</button>
+    <button class="icon-btn" id="btnAjustes" aria-label="Ajustes">Ajustes</button>
   </div>
+  <nav class="tabs" id="navTabs"><button data-tab="list">Informes</button><button data-tab="clientes">Clientes</button></nav>
   <div class="rule"></div>
 </header>
 <main id="app"></main>
@@ -181,6 +206,12 @@ const LS_ITEMS = "it-informes", LS_DRAFT = "it-borrador", LS_ASESOR = "it-asesor
 const app = document.getElementById("app");
 const barSlot = document.getElementById("barSlot");
 const btnExport = document.getElementById("btnExport");
+const navTabs = document.getElementById("navTabs");
+const LS_AJUSTES = "it-ajustes";
+let backTo = null, selYear = String(new Date().getFullYear()), searchCli = "", cliIncFilter = "abiertas";
+const pad2 = i => "I-" + String(i+1).padStart(2,"0");
+const norm = s => String(s||"").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
+const yearOf = r => (r.fecha||"").slice(0,4);
 
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ls = {
@@ -198,7 +229,7 @@ let search = "";
 
 function setItems(arr){
   S.items = arr.slice().sort((a,b) => (b.fecha||"").localeCompare(a.fecha||"") || (b.updatedAt||0)-(a.updatedAt||0));
-  if (view.name !== "form") render();
+  if (view.name !== "form" && view.name !== "ajustes") render();
 }
 function useLocal(){
   S.mode = "local"; S.col = null;
@@ -262,6 +293,67 @@ async function deleteReport(id){
   ls.set(LS_ITEMS, items); setItems(items);
 }
 
+async function patchReport(id, patch){
+  patch.updatedAt = Date.now();
+  if (S.col && S.fb){ S.col.doc(id).update(patch).catch(() => toast("No se ha podido actualizar el informe en el servidor")); return; }
+  if (S.col){ await S.col.doc(id).update(patch); return; }
+  const items = ls.get(LS_ITEMS, []); const i = items.findIndex(x => x.id === id);
+  if (i >= 0){ items[i] = { ...items[i], ...patch }; ls.set(LS_ITEMS, items); setItems(items); }
+}
+
+/* ---------- Avisos por correo ---------- */
+const ajustes = () => ({ gestor:EMAIL_GESTOR, cc:"", ...ls.get(LS_AJUSTES, {}) });
+const emailjsOn = () => !!(EMAILJS.serviceId && EMAILJS.templateId && EMAILJS.publicKey);
+const pendientes = r => (r.incidencias||[]).map((x,i) => ({ ...x, ref:pad2(i) })).filter(x => !x.notificada && (x.equipo || x.incidencia || x.impacto));
+function buildMail(r, list){
+  const asunto = `Incidencias ${r.cliente || ""} · ${fmtDate(r.fecha)}`;
+  const mensaje = [
+    "Nuevas incidencias registradas en visita técnica", "",
+    "Cliente: " + (r.cliente||""), "Centro: " + (r.centro||"—"), "Fecha: " + fmtDate(r.fecha),
+    "Asesor técnico: " + (r.asesor||"—"), "Interlocutores: " + (r.interlocutores||"—"), "",
+    ...list.flatMap(x => [
+      `${x.ref} · ${x.equipo || "Sin equipo / zona"}`,
+      "Incidencia: " + (x.incidencia||"—"),
+      "Impacto en el trabajo: " + (x.impacto||"—"),
+      `Criticidad: ${x.criticidad||"—"} · Estado: ${x.estado||"—"}`, ""
+    ])
+  ].join("\n");
+  return { asunto, mensaje };
+}
+async function sendEmailJS(a, m, r){
+  const res = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
+    method:"POST", headers:{ "Content-Type":"application/json" },
+    body:JSON.stringify({ service_id:EMAILJS.serviceId, template_id:EMAILJS.templateId, user_id:EMAILJS.publicKey,
+      template_params:{ to_email:a.gestor, cc_email:a.cc||"", asunto:m.asunto, mensaje:m.mensaje, cliente:r.cliente||"", fecha:fmtDate(r.fecha), asesor:r.asesor||"" } })
+  });
+  if (!res.ok) throw new Error(await res.text());
+}
+async function markNotified(id, r, refs){
+  const ts = Date.now();
+  const inc = (r.incidencias||[]).map((x,i) => refs.includes(pad2(i)) ? { ...x, notificada:ts } : x);
+  await patchReport(id, { incidencias:inc });
+}
+async function autoNotify(id, r){
+  if (!emailjsOn()) return;
+  const a = ajustes(), p = pendientes(r);
+  if (!a.gestor || !p.length) return;
+  try { await sendEmailJS(a, buildMail(r, p), r); await markNotified(id, r, p.map(x => x.ref)); toast(`Incidencias enviadas a ${a.gestor}`); }
+  catch { toast("No se ha podido enviar el correo. Reenvíalo desde el informe."); }
+}
+async function manualNotify(r){
+  const a = ajustes(), p = pendientes(r);
+  if (!a.gestor){ toast("Indica el correo del gestor en Ajustes"); go("ajustes"); return; }
+  if (!p.length) return;
+  const m = buildMail(r, p);
+  if (emailjsOn()){
+    try { await sendEmailJS(a, m, r); await markNotified(r.id, r, p.map(x => x.ref)); toast(`Incidencias enviadas a ${a.gestor}`); }
+    catch { toast("No se ha podido enviar el correo. Revisa la conexión."); }
+  } else {
+    location.href = `mailto:${encodeURIComponent(a.gestor)}?${a.cc ? "cc=" + encodeURIComponent(a.cc) + "&" : ""}subject=${encodeURIComponent(m.asunto)}&body=${encodeURIComponent(m.mensaje)}`;
+    await markNotified(r.id, r, p.map(x => x.ref));
+  }
+}
+
 function toast(msg){
   const t = document.createElement("div"); t.className = "toast"; t.textContent = msg;
   document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
@@ -307,7 +399,7 @@ function renderList(){
   const qi = document.getElementById("q");
   qi.addEventListener("input", e => { search = e.target.value; const pos = e.target.selectionStart; renderList(); const n = document.getElementById("q"); n.focus(); n.setSelectionRange(pos,pos); });
   document.getElementById("btnNew")?.addEventListener("click", () => go("form", null));
-  app.querySelectorAll(".card").forEach(c => c.addEventListener("click", () => go("detail", c.dataset.id)));
+  app.querySelectorAll(".card").forEach(c => c.addEventListener("click", () => go("detail", c.dataset.id, null)));
 }
 
 /* ---------- Vista: formulario ---------- */
@@ -322,7 +414,7 @@ function segHTML(name, opts, val, cls){
     <label><input type="radio" name="${name}" value="${i}" ${String(val)===String(i)?"checked":""}><span>${esc(o)}</span></label>`).join("")}</div>`;
 }
 function incHTML(inc, i){
-  return `<div class="inc" data-i="${i}">
+  return `<div class="inc" data-i="${i}" data-notif="${esc(inc.notificada||"")}">
     <div class="inc-head"><b>Ref. I-${String(i+1).padStart(2,"0")}</b><button type="button" class="rm" data-rm="${i}">Quitar</button></div>
     <label class="f">Equipo / zona<input data-k="equipo" value="${esc(inc.equipo)}" placeholder="Cabina, compresor, zona de preparación…"></label>
     <label class="f">Incidencia detectada<textarea data-k="incidencia">${esc(inc.incidencia)}</textarea></label>
@@ -344,7 +436,8 @@ function renderForm(id){
     ${draft && !id ? `<div class="note">Se ha recuperado un borrador sin guardar. <button class="link" id="discard">Empezar de cero</button></div>` : ""}
     <form id="f" novalidate>
       <section class="sec"><h2>1. Acción técnica</h2><div class="sec-body">
-        <label class="f">Cliente<input name="cliente" value="${esc(r.cliente)}" required autocomplete="off"></label>
+        <label class="f">Cliente<input name="cliente" value="${esc(r.cliente)}" required autocomplete="off" list="dl-clientes"></label>
+        <datalist id="dl-clientes">${groupClientes().map(c => `<option value="${esc(c.nombre)}">`).join("")}</datalist>
         <label class="f">Centro / instalación<input name="centro" value="${esc(r.centro)}"></label>
         <div class="grid2">
           <label class="f">Fecha acción<input type="date" name="fecha" value="${esc(r.fecha)}"></label>
@@ -430,7 +523,7 @@ function renderForm(id){
       cliente:f.cliente.value.trim(), centro:f.centro.value.trim(), fecha:f.fecha.value, asesor:f.asesor.value.trim(),
       tipoVisita:f.tipoVisita.value, interlocutores:f.interlocutores.value.trim(),
       areas:Object.fromEntries(AREAS.map(([k]) => [k,{ val:val("a_"+k), obs:f["ao_"+k].value.trim() }])),
-      incidencias:[...incs.querySelectorAll(".inc")].map(el => Object.fromEntries([...el.querySelectorAll("[data-k]")].map(x => [x.dataset.k, x.value.trim()]))),
+      incidencias:[...incs.querySelectorAll(".inc")].map(el => ({ ...Object.fromEntries([...el.querySelectorAll("[data-k]")].map(x => [x.dataset.k, x.value.trim()])), notificada:+el.dataset.notif || null })),
       pintores:f.pintores.value, aprendices:f.aprendices.value,
       consumos:Object.fromEntries(PRODUCTOS.map(([k]) => [k,{ val:val("c_"+k), obs:f["co_"+k].value.trim() }])),
       firmaNombre:f.firmaNombre.value.trim(), firma:sigData, firmaFecha:sigFecha
@@ -458,7 +551,8 @@ function renderForm(id){
       if (data.asesor) ls.set(LS_ASESOR, data.asesor);
       if (!id) ls.del(LS_DRAFT);
       toast(id ? "Cambios guardados" : "Informe guardado");
-      go("detail", newId);
+      go("detail", newId, id ? undefined : null);
+      autoNotify(newId, data);
     } catch (err) {
       e.target.disabled = false;
       if (err && err.code === "invalid_argument"){ S.readOnly = true; toast("No tienes permiso para guardar en esta base de datos"); }
@@ -476,9 +570,10 @@ function renderDetail(id){
   const tot = (+r.pintores||0) + (+r.aprendices||0);
   const canWrite = !S.readOnly && S.mode !== "db-error";
   app.innerHTML = `
-    <button class="link" id="back">‹ Todos los informes</button>
+    <button class="link" id="back">‹ ${backTo ? "Volver al cliente" : "Todos los informes"}</button>
     <div class="dhead"><h2>${esc(r.cliente)}</h2><p>${esc(r.centro || "Sin centro")} · ${esc(fmtDate(r.fecha))}</p></div>
     <div style="height:14px"></div>
+    ${pendientes(r).length && canWrite ? `<div class="note warn notify"><span>${pendientes(r).length === 1 ? "1 incidencia sin enviar" : pendientes(r).length + " incidencias sin enviar"} al gestor</span><button class="btn primary" id="btnNotify" style="height:40px">Enviar incidencias</button></div>` : ""}
     <section class="sec"><h2>1. Acción técnica</h2><div class="sec-body">
       <div class="kv">
         <div>Asesor técnico</div><div>${esc(r.asesor || "—")}</div>
@@ -507,7 +602,8 @@ function renderDetail(id){
   barSlot.innerHTML = canWrite ? `<div class="bar"><div class="bar-in">
     <button class="btn danger" id="del">Eliminar</button>
     <button class="btn primary" id="edit">Editar informe</button></div></div>` : "";
-  document.getElementById("back").addEventListener("click", () => go("list"));
+  document.getElementById("back").addEventListener("click", () => backTo ? go(backTo.name, backTo.id) : go("list"));
+  document.getElementById("btnNotify")?.addEventListener("click", () => manualNotify(r));
   document.getElementById("edit")?.addEventListener("click", () => go("form", id));
   document.getElementById("del")?.addEventListener("click", async () => {
     if (!confirm(`¿Eliminar el informe de ${r.cliente}? No se puede deshacer.`)) return;
@@ -541,6 +637,17 @@ btnExport.addEventListener("click", async () => {
   const ws2 = XLSX.utils.json_to_sheet(inc.length ? inc : [{ "ID informe":"", "Fecha":"", "Cliente":"", "Centro":"", "Ref.":"", "Equipo / zona":"", "Incidencia detectada":"", "Impacto en el trabajo":"", "Criticidad":"", "Estado":"" }]);
   ws2["!cols"] = [14,11,24,20,7,20,40,40,10,10].map(w => ({ wch:w }));
   XLSX.utils.book_append_sheet(wb, ws2, "Incidencias");
+  const cls = groupClientes(), yrs = [...new Set(S.items.map(yearOf).filter(Boolean))].sort();
+  const vc = cls.sort((a,b) => a.nombre.localeCompare(b.nombre,"es")).map(c => {
+    const o = { "Cliente":c.nombre, "Centros":[...c.centros].join(", ") };
+    yrs.forEach(y => { o["Visitas " + y] = c.informes.filter(r => yearOf(r) === y).length; });
+    o["Total visitas"] = c.informes.length; o["Última visita"] = c.ultima || "";
+    o["Incidencias totales"] = c.incTot; o["Incidencias abiertas"] = c.abiertas;
+    return o;
+  });
+  const ws3 = XLSX.utils.json_to_sheet(vc);
+  ws3["!cols"] = Object.keys(vc[0]||{}).map((k,i) => ({ wch: i < 2 ? 28 : Math.max(12, k.length + 2) }));
+  XLSX.utils.book_append_sheet(wb, ws3, "Visitas por cliente");
   const buf = XLSX.write(wb, { bookType:"xlsx", type:"array" });
   const name = `Informes_tecnicos_${today()}.xlsx`;
   if (downloads){
@@ -552,11 +659,127 @@ btnExport.addEventListener("click", async () => {
 });
 
 /* ---------- Navegación ---------- */
-function go(name, id){ view = { name, id:id||null }; render(); window.scrollTo(0,0); }
+function go(name, id, back){ if (back !== undefined) backTo = back; view = { name, id:id||null }; render(); window.scrollTo(0,0); }
 function render(){
+  const tabs = view.name === "list" || view.name === "clientes";
+  navTabs.hidden = !tabs;
+  navTabs.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.tab === view.name));
   if (view.name === "form") renderForm(view.id);
   else if (view.name === "detail") renderDetail(view.id);
+  else if (view.name === "clientes") renderClientes();
+  else if (view.name === "cliente") renderCliente(view.id);
+  else if (view.name === "ajustes") renderAjustes();
   else renderList();
+}
+navTabs.addEventListener("click", e => { const b = e.target.closest("[data-tab]"); if (b) go(b.dataset.tab, null, null); });
+document.getElementById("btnAjustes").addEventListener("click", () => go("ajustes"));
+
+/* ---------- Clientes: historial acumulado ---------- */
+function groupClientes(){
+  const m = new Map();
+  S.items.forEach(r => {
+    const k = norm(r.cliente); if (!k) return;
+    if (!m.has(k)) m.set(k, { key:k, nombre:String(r.cliente).trim(), informes:[], centros:new Set() });
+    const c = m.get(k); c.informes.push(r); if (r.centro) c.centros.add(String(r.centro).trim());
+  });
+  m.forEach(c => {
+    const all = c.informes.flatMap(r => r.incidencias || []);
+    c.incTot = all.length; c.abiertas = all.filter(x => x.estado !== "Resuelta").length; c.ultima = c.informes[0]?.fecha || "";
+  });
+  return [...m.values()];
+}
+function renderClientes(){
+  barSlot.innerHTML = "";
+  btnExport.hidden = !(S.items.length && window.XLSX);
+  const all = groupClientes(), thisY = String(new Date().getFullYear());
+  const years = [...new Set([thisY, ...S.items.map(yearOf).filter(Boolean)])].sort().reverse();
+  const cnt = c => selYear === "todos" ? c.informes.length : c.informes.filter(r => yearOf(r) === selYear).length;
+  const q = norm(searchCli);
+  const list = all.filter(c => !q || c.key.includes(q)).sort((a,b) => cnt(b) - cnt(a) || a.nombre.localeCompare(b.nombre, "es"));
+  const totalVis = list.reduce((n,c) => n + cnt(c), 0);
+  app.innerHTML = `
+    <div class="toolbar">
+      <input class="search" id="qc" type="search" placeholder="Buscar cliente…" value="${esc(searchCli)}" aria-label="Buscar cliente">
+      <select class="search yearsel" id="ysel" aria-label="Año">${years.map(y => `<option value="${y}" ${selYear===y?"selected":""}>${y}</option>`).join("")}<option value="todos" ${selYear==="todos"?"selected":""}>Todos los años</option></select>
+    </div>
+    <div class="stats"><div><b>${list.filter(c => cnt(c) > 0).length}</b><span>clientes visitados</span></div><div><b>${totalVis}</b><span>visitas ${selYear === "todos" ? "en total" : "en " + selYear}</span></div></div>
+    ${all.length ? "" : `<div class="empty"><h2>Aún no hay clientes</h2><p>Los clientes aparecen aquí en cuanto guardas su primer informe.</p></div>`}
+    <ul class="cards">${list.map(c => `
+      <li><button class="card" data-k="${esc(c.key)}">
+        <h3>${esc(c.nombre)}</h3>
+        <div class="sub">${esc([...c.centros].join(", ") || "Sin centro")}</div>
+        <div class="row"><span class="tag">Última visita ${esc(fmtDate(c.ultima))}${c.abiertas ? ` · <span class="warnTxt">${c.abiertas} ${c.abiertas === 1 ? "incidencia abierta" : "incidencias abiertas"}</span>` : ""}</span>
+        <span class="count"><b>${cnt(c)}</b> ${cnt(c) === 1 ? "visita" : "visitas"}</span></div>
+      </button></li>`).join("")}</ul>`;
+  const qc = document.getElementById("qc");
+  qc.addEventListener("input", e => { searchCli = e.target.value; const pos = e.target.selectionStart; renderClientes(); const n = document.getElementById("qc"); n.focus(); n.setSelectionRange(pos,pos); });
+  document.getElementById("ysel").addEventListener("change", e => { selYear = e.target.value; renderClientes(); });
+  app.querySelectorAll(".card").forEach(c => c.addEventListener("click", () => go("cliente", c.dataset.k)));
+}
+function renderCliente(key){
+  barSlot.innerHTML = ""; btnExport.hidden = true;
+  const c = groupClientes().find(x => x.key === key);
+  if (!c){ go("clientes"); return; }
+  const thisY = String(new Date().getFullYear()), byYear = {};
+  c.informes.forEach(r => { const y = yearOf(r) || "Sin fecha"; byYear[y] = (byYear[y] || 0) + 1; });
+  const incs = c.informes.flatMap(r => (r.incidencias || []).map((x,i) => ({ ...x, ref:pad2(i), fecha:r.fecha, informe:r.id })));
+  const shown = cliIncFilter === "abiertas" ? incs.filter(x => x.estado !== "Resuelta") : incs;
+  const pillC = x => x.criticidad === "Alta" ? "v2" : x.criticidad === "Media" ? "v1" : "v0";
+  app.innerHTML = `
+    <button class="link" id="back">‹ Clientes</button>
+    <div class="dhead"><h2>${esc(c.nombre)}</h2><p>${esc([...c.centros].join(", ") || "Sin centro")}</p></div>
+    <div style="height:14px"></div>
+    <div class="stats four">
+      <div><b>${byYear[thisY] || 0}</b><span>visitas en ${thisY}</span></div>
+      <div><b>${c.informes.length}</b><span>visitas en total</span></div>
+      <div><b>${c.abiertas}</b><span>incidencias abiertas</span></div>
+      <div><b>${c.incTot}</b><span>incidencias en total</span></div>
+    </div>
+    <section class="sec"><h2>Visitas por año</h2><div class="sec-body"><div class="kv">
+      ${Object.keys(byYear).sort().reverse().map(y => `<div>${esc(y)}</div><div><b>${byYear[y]}</b> ${byYear[y] === 1 ? "visita" : "visitas"}</div>`).join("")}
+    </div></div></section>
+    <section class="sec"><h2>Incidencias</h2><div class="sec-body" style="gap:4px">
+      <div class="seg" role="radiogroup" style="margin-bottom:6px">
+        <label><input type="radio" name="incf" value="abiertas" ${cliIncFilter==="abiertas"?"checked":""}><span>Abiertas (${c.abiertas})</span></label>
+        <label><input type="radio" name="incf" value="todas" ${cliIncFilter==="todas"?"checked":""}><span>Todas (${c.incTot})</span></label>
+      </div>
+      <div>${shown.length ? shown.map(x => `<button class="rowbtn" data-id="${esc(x.informe)}">
+        <div class="drow" style="border:0;padding:0"><div class="h"><span>${esc(fmtDate(x.fecha))} · ${esc(x.ref)} · ${esc(x.equipo || "Sin equipo")}</span><span class="pill ${pillC(x)}">${esc(x.criticidad || "—")}</span></div>
+        ${x.incidencia ? `<p>${esc(x.incidencia)}</p>` : ""}<p>Estado: ${esc(x.estado || "—")}${x.notificada ? " · Enviada al gestor" : ""}</p></div></button>`).join("")
+        : `<p style="margin:6px 0 0;color:var(--muted)">${cliIncFilter === "abiertas" ? "No hay incidencias abiertas." : "No hay incidencias registradas."}</p>`}</div>
+    </div></section>
+    <section class="sec"><h2>Historial de visitas</h2><div class="sec-body" style="gap:0">
+      ${c.informes.map(r => `<button class="rowbtn" data-id="${esc(r.id)}">
+        <div class="drow" style="border:0;padding:0"><div class="h"><span>${esc(fmtDate(r.fecha))} · ${esc(r.tipoVisita || "Visita")}</span>${lights(r)}</div>
+        <p>${esc(r.asesor || "Sin asesor")}${r.centro ? " · " + esc(r.centro) : ""} · ${r.firma ? "Firmado" : "Pendiente de firma"}${(r.incidencias||[]).length ? " · " + r.incidencias.length + ((r.incidencias.length === 1) ? " incidencia" : " incidencias") : ""}</p></div></button>`).join("")}
+    </div></section>`;
+  document.getElementById("back").addEventListener("click", () => go("clientes", null, null));
+  app.querySelectorAll('input[name="incf"]').forEach(i => i.addEventListener("change", e => { cliIncFilter = e.target.value; renderCliente(key); }));
+  app.querySelectorAll(".rowbtn").forEach(b => b.addEventListener("click", () => go("detail", b.dataset.id, { name:"cliente", id:key })));
+}
+
+/* ---------- Ajustes ---------- */
+function renderAjustes(){
+  btnExport.hidden = true;
+  const a = ajustes();
+  app.innerHTML = `
+    <button class="link" id="back">‹ Volver</button>
+    <section class="sec"><h2>Avisos de incidencias</h2><div class="sec-body">
+      <p class="hint">Las incidencias nuevas se envían a esta persona al guardar el informe. Este ajuste se guarda en este móvil.</p>
+      <label class="f">Correo de quien gestiona las incidencias<input type="email" id="ajG" inputmode="email" autocomplete="email" value="${esc(a.gestor)}"></label>
+      <label class="f">Con copia a (opcional)<input type="email" id="ajC" inputmode="email" value="${esc(a.cc)}"></label>
+      <p class="hint">${emailjsOn() ? "Envío automático activado: el correo sale solo al guardar el informe." : "Envío desde tu app de correo: después de guardar, pulsa «Enviar incidencias» en el informe y envía el correo que se abre."}</p>
+    </div></section>`;
+  barSlot.innerHTML = `<div class="bar"><div class="bar-in"><button class="btn ghost" id="cancel">Cancelar</button><button class="btn primary" id="save">Guardar ajustes</button></div></div>`;
+  const back = () => go("list", null, null);
+  document.getElementById("back").addEventListener("click", back);
+  document.getElementById("cancel").addEventListener("click", back);
+  document.getElementById("save").addEventListener("click", () => {
+    const g = document.getElementById("ajG"), cc = document.getElementById("ajC");
+    if (g.value && !g.checkValidity()){ g.focus(); toast("Revisa el correo del gestor"); return; }
+    if (cc.value && !cc.checkValidity()){ cc.focus(); toast("Revisa el correo en copia"); return; }
+    ls.set(LS_AJUSTES, { gestor:g.value.trim(), cc:cc.value.trim() }); toast("Ajustes guardados"); back();
+  });
 }
 
 render();
