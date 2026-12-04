@@ -194,12 +194,35 @@ label.f{display:grid;gap:5px;font-weight:600;font-size:14px}
 
 <script>
 (() => {
-const AREAS = [["instalaciones","Instalaciones y equipamiento"],["clima","Clima laboral"],["organizacion","Organización y mando"],["carga","Carga de trabajo"],["consumos","Consumos"]];
+const AREAS = [["instalaciones","Instalaciones y equipamiento"],["organizacion","Organización y mando"],["carga","Carga de trabajo"],["consumos","Consumos"]];
 const VAL_AREA = ["Bien","Mejorable","Crítico"];
 const PRODUCTOS = [["pintura","Pintura"],["anexos","Anexos"],["abrasivos","Abrasivos"],["otros","Otros"]];
 const VAL_CONS = ["Sin consumo","Bajo","Medio","Alto"];
 const TIPOS = ["Seguimiento","Comercial","Formación","Incidencia técnica","Puesta en marcha","Otra"];
-const CRIT = ["Baja","Media","Alta"];
+const MARCAS = [
+  ["BASF",["Glasurit","R-M","Baslac"]],
+  ["AkzoNobel",["Sikkens","Lesonal","Dynacoat"]],
+  ["Axalta",["Cromax","Spies Hecker","Standox","Syrox"]],
+  ["PPG Industries",["PPG","Nexa Autocolor","MaxMeyer","Wanda"]],
+  ["Sherwin-Williams",["DeBeer","Octoral"]],
+  ["Lechler",["Lechler"]],
+  ["BESA",["Sinnek"]],
+  ["Roberlo",["Roberlo"]],
+  ["Cromauto Coatings",["Cromauto"]],
+  ["Renault",["Ixell"]],
+  ["Helios",["Mobihel"]],
+  ["Mipa",["Mipa"]],
+  ["General Paint",["General Paint","Hymax"]],
+  ["Pendiente de confirmar",["Sone"]],
+  ["Kapci Coatings",["Kapci"]]
+];
+const OTRA = "__otra";
+const marcaTxt = r => r.marca === OTRA ? (r.marcaOtra || "Otra marca") : (r.marca || "");
+const fabricante = r => { if (r.marca === OTRA) return ""; const g = MARCAS.find(([,l]) => l.includes(r.marca)); return g ? g[0] : ""; };
+/* Importancia: para informes antiguos que solo tenían criticidad */
+const impOf = x => x.importancia || ({ Alta:"Alta", Media:"Normal", Baja:"Baja" })[x.criticidad] || "";
+const impPill = x => ({ Urgente:"v2", Alta:"v1" })[impOf(x)] || "";
+const IMPORTANCIA = ["Baja","Normal","Alta","Urgente"];
 const ESTADOS = ["Abierta","En curso","Resuelta"];
 const LS_ITEMS = "it-informes", LS_DRAFT = "it-borrador", LS_ASESOR = "it-asesor";
 
@@ -315,7 +338,7 @@ function buildMail(r, list){
       `${x.ref} · ${x.equipo || "Sin equipo / zona"}`,
       "Incidencia: " + (x.incidencia||"—"),
       "Impacto en el trabajo: " + (x.impacto||"—"),
-      `Criticidad: ${x.criticidad||"—"} · Estado: ${x.estado||"—"}`, ""
+      `Importancia: ${impOf(x)||"—"} · Estado: ${x.estado||"—"}`, ""
     ])
   ].join("\n");
   return { asunto, mensaje };
@@ -420,7 +443,7 @@ function incHTML(inc, i){
     <label class="f">Incidencia detectada<textarea data-k="incidencia">${esc(inc.incidencia)}</textarea></label>
     <label class="f">Impacto en el trabajo<textarea data-k="impacto">${esc(inc.impacto)}</textarea></label>
     <div class="grid2">
-      <label class="f">Criticidad<select data-k="criticidad">${CRIT.map(c => `<option ${inc.criticidad===c?"selected":""}>${c}</option>`).join("")}</select></label>
+      <label class="f">Importancia<select data-k="importancia">${IMPORTANCIA.map(c => `<option ${(impOf(inc)||"Normal")===c?"selected":""}>${c}</option>`).join("")}</select></label>
       <label class="f">Estado<select data-k="estado">${ESTADOS.map(c => `<option ${inc.estado===c?"selected":""}>${c}</option>`).join("")}</select></label>
     </div>
   </div>`;
@@ -466,13 +489,23 @@ function renderForm(id){
         <div class="total"><span>Total</span><b id="tot">0</b></div>
       </div></section>
 
-      <section class="sec"><h2>5. Consumo de otras marcas</h2><div class="sec-body">
+      <section class="sec"><h2>5. Pintura y consumo de otras marcas</h2><div class="sec-body">
+        <label class="f">Marca de pintura que utiliza el cliente
+          <select name="marca" id="selMarca"><option value="">Sin indicar</option>
+            ${MARCAS.map(([g,l]) => `<optgroup label="${esc(g)}">${l.map(m => `<option ${r.marca===m?"selected":""}>${esc(m)}</option>`).join("")}</optgroup>`).join("")}
+            <option value="${OTRA}" ${r.marca===OTRA?"selected":""}>Otros…</option>
+          </select></label>
+        <label class="f" id="wrapOtra" ${r.marca===OTRA?"":"hidden"}>Escribe la marca<input name="marcaOtra" value="${esc(r.marcaOtra)}" autocomplete="off"></label>
         ${PRODUCTOS.map(([k,l]) => `<div class="area"><strong>${l}</strong>
           ${segHTML("c_"+k, VAL_CONS, r.consumos[k]?.val)}
           <textarea class="obs" name="co_${k}" placeholder="Marca, observación…" aria-label="Observación ${esc(l)}">${esc(r.consumos[k]?.obs)}</textarea></div>`).join("")}
       </div></section>
 
-      <section class="sec"><h2>6. Conformidad del cliente</h2><div class="sec-body">
+      <section class="sec"><h2>6. Recomendaciones comerciales</h2><div class="sec-body">
+        <label class="f">Recomendaciones<textarea name="recomendaciones" rows="4" placeholder="Productos a proponer, oportunidades, acciones de seguimiento…">${esc(r.recomendaciones)}</textarea></label>
+      </div></section>
+
+      <section class="sec"><h2>7. Conformidad del cliente</h2><div class="sec-body">
         <p class="hint">Firma de la persona del taller que confirma que se ha realizado la visita.</p>
         <label class="f">Nombre de quien firma<input name="firmaNombre" value="${esc(r.firmaNombre)}" autocomplete="off" placeholder="Nombre y apellidos"></label>
         <div class="sigwrap"><canvas id="sig" aria-label="Zona de firma"></canvas><span class="sigph" id="sigph">Firma aquí con el dedo</span></div>
@@ -489,6 +522,8 @@ function renderForm(id){
   const tot = document.getElementById("tot");
   const updTot = () => { tot.textContent = (+f.pintores.value||0) + (+f.aprendices.value||0); };
   updTot();
+  const wrapOtra = document.getElementById("wrapOtra");
+  document.getElementById("selMarca").addEventListener("change", e => { wrapOtra.hidden = e.target.value !== OTRA; if (!wrapOtra.hidden) f.marcaOtra.focus(); });
 
   /* Firma */
   const cv = document.getElementById("sig"), ph = document.getElementById("sigph"), sigdate = document.getElementById("sigdate");
@@ -526,6 +561,8 @@ function renderForm(id){
       incidencias:[...incs.querySelectorAll(".inc")].map(el => ({ ...Object.fromEntries([...el.querySelectorAll("[data-k]")].map(x => [x.dataset.k, x.value.trim()])), notificada:+el.dataset.notif || null })),
       pintores:f.pintores.value, aprendices:f.aprendices.value,
       consumos:Object.fromEntries(PRODUCTOS.map(([k]) => [k,{ val:val("c_"+k), obs:f["co_"+k].value.trim() }])),
+      recomendaciones:f.recomendaciones.value.trim(),
+      marca:f.marca.value, marcaOtra:f.marca.value === OTRA ? f.marcaOtra.value.trim() : "",
       firmaNombre:f.firmaNombre.value.trim(), firma:sigData, firmaFecha:sigFecha
     };
   }
@@ -535,7 +572,7 @@ function renderForm(id){
   const renumber = () => incs.querySelectorAll(".inc").forEach((el,i) => { el.dataset.i = i; el.querySelector("b").textContent = "Ref. I-" + String(i+1).padStart(2,"0"); el.querySelector(".rm").dataset.rm = i; });
   document.getElementById("addInc").addEventListener("click", () => {
     const n = incs.querySelectorAll(".inc").length;
-    incs.insertAdjacentHTML("beforeend", incHTML({criticidad:"Media", estado:"Abierta"}, n));
+    incs.insertAdjacentHTML("beforeend", incHTML({importancia:"Normal", estado:"Abierta"}, n));
     incs.lastElementChild.querySelector("input").focus(); saveDraft();
   });
   incs.addEventListener("click", e => { const b = e.target.closest("[data-rm]"); if (!b) return; b.closest(".inc").remove(); renumber(); saveDraft(); });
@@ -544,6 +581,7 @@ function renderForm(id){
   document.getElementById("save").addEventListener("click", async (e) => {
     const data = collect();
     if (!data.cliente){ f.cliente.focus(); toast("Indica el cliente para guardar"); return; }
+    if (data.marca === OTRA && !data.marcaOtra){ f.marcaOtra.focus(); toast("Escribe la marca de pintura"); return; }
     if (data.firma && !data.firmaNombre){ f.firmaNombre.focus(); toast("Indica el nombre de quien firma"); return; }
     e.target.disabled = true;
     try {
@@ -585,17 +623,21 @@ function renderDetail(id){
     </div></section>
     <section class="sec"><h2>3. Instalaciones y equipamiento</h2><div class="sec-body" style="gap:0">
       ${(r.incidencias||[]).length ? r.incidencias.map((x,i) => `<div class="drow">
-        <div class="h"><span>I-${String(i+1).padStart(2,"0")} · ${esc(x.equipo || "Sin equipo")}</span><span class="pill ${x.criticidad==="Alta"?"v2":x.criticidad==="Media"?"v1":"v0"}">${esc(x.criticidad)}</span></div>
+        <div class="h"><span>I-${String(i+1).padStart(2,"0")} · ${esc(x.equipo || "Sin equipo")}</span><span class="pill ${impPill(x)}">${esc(impOf(x) || "—")}</span></div>
         ${x.incidencia?`<p>${esc(x.incidencia)}</p>`:""}${x.impacto?`<p>Impacto: ${esc(x.impacto)}</p>`:""}
         <p>Estado: ${esc(x.estado)}</p></div>`).join("") : `<p style="margin:0;color:var(--muted)">Sin incidencias registradas.</p>`}
     </div></section>
     <section class="sec"><h2>4. Plantilla</h2><div class="sec-body">
       <div class="kv"><div>Pintores</div><div>${esc(r.pintores || 0)}</div><div>Aprendices</div><div>${esc(r.aprendices || 0)}</div><div>Total</div><div><b>${tot}</b></div></div>
     </div></section>
-    <section class="sec"><h2>5. Consumo de otras marcas</h2><div class="sec-body" style="gap:0">
+    <section class="sec"><h2>5. Pintura y consumo de otras marcas</h2><div class="sec-body" style="gap:0">
+      <div class="drow"><div class="h"><span>Marca de pintura</span><span>${esc(marcaTxt(r) || "Sin indicar")}</span></div>${fabricante(r) ? `<p>${esc(fabricante(r))}</p>` : ""}</div>
       ${PRODUCTOS.map(([k,l]) => { const c = r.consumos?.[k] || {}; return `<div class="drow"><div class="h"><span>${l}</span><span class="pill">${esc(VAL_CONS[c.val] || "Sin valorar")}</span></div>${c.obs?`<p>${esc(c.obs)}</p>`:""}</div>`; }).join("")}
     </div></section>
-    <section class="sec"><h2>6. Conformidad del cliente</h2><div class="sec-body">
+    <section class="sec"><h2>6. Recomendaciones comerciales</h2><div class="sec-body">
+      ${r.recomendaciones ? `<p style="margin:0;white-space:pre-wrap">${esc(r.recomendaciones)}</p>` : `<p style="margin:0;color:var(--muted)">Sin recomendaciones.</p>`}
+    </div></section>
+    <section class="sec"><h2>7. Conformidad del cliente</h2><div class="sec-body">
       ${typeof r.firma === "string" && r.firma.startsWith("data:image/png;base64,") ? `<div class="sigimg"><img src="${esc(r.firma)}" alt="Firma de ${esc(r.firmaNombre)}"></div>
       <div class="kv"><div>Firmado por</div><div>${esc(r.firmaNombre || "—")}</div><div>Fecha de firma</div><div>${esc(r.firmaFecha ? new Date(r.firmaFecha).toLocaleString("es-ES", { dateStyle:"short", timeStyle:"short" }) : "—")}</div></div>` : `<p style="margin:0;color:var(--muted)">Pendiente de firma del cliente.</p>`}
     </div></section>`;
@@ -621,6 +663,8 @@ btnExport.addEventListener("click", async () => {
     AREAS.forEach(([k,l]) => { o[l+" · Valoración"] = VAL_AREA[r.areas?.[k]?.val] || ""; o[l+" · Observación"] = r.areas?.[k]?.obs || ""; });
     o["Pintores"] = +r.pintores || 0; o["Aprendices"] = +r.aprendices || 0; o["Total plantilla"] = o["Pintores"] + o["Aprendices"];
     PRODUCTOS.forEach(([k,l]) => { o["Otras marcas "+l+" · Valoración"] = VAL_CONS[r.consumos?.[k]?.val] || ""; o["Otras marcas "+l+" · Observación"] = r.consumos?.[k]?.obs || ""; });
+    o["Marca de pintura"] = marcaTxt(r); o["Fabricante / grupo"] = fabricante(r);
+    o["Recomendaciones comerciales"] = r.recomendaciones || "";
     o["Firmado"] = r.firma ? "Sí" : "No";
     o["Firmado por"] = r.firmaNombre || "";
     o["Fecha firma"] = r.firmaFecha ? new Date(r.firmaFecha).toLocaleString("es-ES") : "";
@@ -629,19 +673,20 @@ btnExport.addEventListener("click", async () => {
     return o;
   });
   const inc = [];
-  S.items.forEach(r => (r.incidencias||[]).forEach((x,i) => inc.push({ "ID informe":r.id, "Fecha":r.fecha, "Cliente":r.cliente, "Centro":r.centro, "Ref.":"I-"+String(i+1).padStart(2,"0"), "Equipo / zona":x.equipo, "Incidencia detectada":x.incidencia, "Impacto en el trabajo":x.impacto, "Criticidad":x.criticidad, "Estado":x.estado })));
+  S.items.forEach(r => (r.incidencias||[]).forEach((x,i) => inc.push({ "ID informe":r.id, "Fecha":r.fecha, "Cliente":r.cliente, "Centro":r.centro, "Ref.":"I-"+String(i+1).padStart(2,"0"), "Equipo / zona":x.equipo, "Incidencia detectada":x.incidencia, "Impacto en el trabajo":x.impacto, "Importancia":impOf(x), "Estado":x.estado })));
   const wb = XLSX.utils.book_new();
   const ws1 = XLSX.utils.json_to_sheet(rows);
   ws1["!cols"] = Object.keys(rows[0]||{}).map(k => ({ wch: Math.min(40, Math.max(12, k.length + 2)) }));
   XLSX.utils.book_append_sheet(wb, ws1, "Informes");
-  const ws2 = XLSX.utils.json_to_sheet(inc.length ? inc : [{ "ID informe":"", "Fecha":"", "Cliente":"", "Centro":"", "Ref.":"", "Equipo / zona":"", "Incidencia detectada":"", "Impacto en el trabajo":"", "Criticidad":"", "Estado":"" }]);
-  ws2["!cols"] = [14,11,24,20,7,20,40,40,10,10].map(w => ({ wch:w }));
+  const ws2 = XLSX.utils.json_to_sheet(inc.length ? inc : [{ "ID informe":"", "Fecha":"", "Cliente":"", "Centro":"", "Ref.":"", "Equipo / zona":"", "Incidencia detectada":"", "Impacto en el trabajo":"", "Importancia":"", "Estado":"" }]);
+  ws2["!cols"] = [14,11,24,20,7,20,40,40,11,10].map(w => ({ wch:w }));
   XLSX.utils.book_append_sheet(wb, ws2, "Incidencias");
   const cls = groupClientes(), yrs = [...new Set(S.items.map(yearOf).filter(Boolean))].sort();
   const vc = cls.sort((a,b) => a.nombre.localeCompare(b.nombre,"es")).map(c => {
     const o = { "Cliente":c.nombre, "Centros":[...c.centros].join(", ") };
     yrs.forEach(y => { o["Visitas " + y] = c.informes.filter(r => yearOf(r) === y).length; });
     o["Total visitas"] = c.informes.length; o["Última visita"] = c.ultima || "";
+    o["Marca de pintura (última)"] = marcaTxt(c.informes.find(r => r.marca) || {});
     o["Incidencias totales"] = c.incTot; o["Incidencias abiertas"] = c.abiertas;
     return o;
   });
@@ -724,10 +769,10 @@ function renderCliente(key){
   c.informes.forEach(r => { const y = yearOf(r) || "Sin fecha"; byYear[y] = (byYear[y] || 0) + 1; });
   const incs = c.informes.flatMap(r => (r.incidencias || []).map((x,i) => ({ ...x, ref:pad2(i), fecha:r.fecha, informe:r.id })));
   const shown = cliIncFilter === "abiertas" ? incs.filter(x => x.estado !== "Resuelta") : incs;
-  const pillC = x => x.criticidad === "Alta" ? "v2" : x.criticidad === "Media" ? "v1" : "v0";
+  const ultMarca = marcaTxt(c.informes.find(r => r.marca) || {});
   app.innerHTML = `
     <button class="link" id="back">‹ Clientes</button>
-    <div class="dhead"><h2>${esc(c.nombre)}</h2><p>${esc([...c.centros].join(", ") || "Sin centro")}</p></div>
+    <div class="dhead"><h2>${esc(c.nombre)}</h2><p>${esc([...c.centros].join(", ") || "Sin centro")}${ultMarca ? " · Pintura: " + esc(ultMarca) : ""}</p></div>
     <div style="height:14px"></div>
     <div class="stats four">
       <div><b>${byYear[thisY] || 0}</b><span>visitas en ${thisY}</span></div>
@@ -744,7 +789,7 @@ function renderCliente(key){
         <label><input type="radio" name="incf" value="todas" ${cliIncFilter==="todas"?"checked":""}><span>Todas (${c.incTot})</span></label>
       </div>
       <div>${shown.length ? shown.map(x => `<button class="rowbtn" data-id="${esc(x.informe)}">
-        <div class="drow" style="border:0;padding:0"><div class="h"><span>${esc(fmtDate(x.fecha))} · ${esc(x.ref)} · ${esc(x.equipo || "Sin equipo")}</span><span class="pill ${pillC(x)}">${esc(x.criticidad || "—")}</span></div>
+        <div class="drow" style="border:0;padding:0"><div class="h"><span>${esc(fmtDate(x.fecha))} · ${esc(x.ref)} · ${esc(x.equipo || "Sin equipo")}</span><span class="pill ${impPill(x)}">${esc(impOf(x) || "—")}</span></div>
         ${x.incidencia ? `<p>${esc(x.incidencia)}</p>` : ""}<p>Estado: ${esc(x.estado || "—")}${x.notificada ? " · Enviada al gestor" : ""}</p></div></button>`).join("")
         : `<p style="margin:6px 0 0;color:var(--muted)">${cliIncFilter === "abiertas" ? "No hay incidencias abiertas." : "No hay incidencias registradas."}</p>`}</div>
     </div></section>
