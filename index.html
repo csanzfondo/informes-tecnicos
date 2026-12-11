@@ -157,6 +157,9 @@ label.f{display:grid;gap:5px;font-weight:600;font-size:14px}
 .chips button{border:1px solid var(--line);background:var(--surface);border-radius:20px;padding:6px 12px;font-size:14px;font-weight:600;cursor:pointer;color:var(--muted)}
 .chips button.on{background:var(--navy);border-color:var(--navy);color:#fff}
 .inc[data-tipo="Color"]{border-left:4px solid var(--green)}
+.timebtn{display:flex;gap:6px}
+.timebtn input{flex:1;min-width:0}
+.timebtn button{flex:0 0 auto;border:1px solid var(--line);background:var(--surface2);border-radius:8px;padding:0 10px;font-weight:600;font-size:14px;cursor:pointer}
 .addrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media (max-width:420px){.addrow{grid-template-columns:1fr}}
 .tl{list-style:none;margin:0;padding:0}
@@ -373,7 +376,10 @@ const incLines = x => [
   ]),
   `Importancia: ${impOf(x)||"—"} · Estado: ${x.estado||"—"}`, ""
 ];
-const cabecera = r => ["Cliente: " + (r.cliente||""), "Centro: " + (r.centro||"—"), "Fecha de la visita: " + fmtDate(r.fecha),
+const toMin = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t||""); return m ? +m[1]*60 + +m[2] : null; };
+const duracion = r => { const a = toMin(r.horaEntrada), b = toMin(r.horaSalida); if (a == null || b == null || b < a) return ""; const d = b - a; return `${Math.floor(d/60)} h ${String(d%60).padStart(2,"0")} min`; };
+const horario = r => r.horaEntrada || r.horaSalida ? `${r.horaEntrada || "—"} – ${r.horaSalida || "—"}` : "";
+const cabecera = r => ["Cliente: " + (r.cliente||""), "Centro: " + (r.centro||"—"), "Fecha de la visita: " + fmtDate(r.fecha), "Horario: " + (horario(r) || "—") + (duracion(r) ? " (" + duracion(r) + ")" : ""),
   "Asesor técnico: " + (r.asesor||"—"), "Tipo de visita: " + (r.tipoVisita||"—"), "Interlocutores: " + (r.interlocutores||"—")];
 function mailIncidencias(r, list){
   return { asunto:`Incidencias ${r.cliente || ""} · ${fmtDate(r.fecha)}`,
@@ -475,7 +481,7 @@ function renderList(){
     <ul class="cards">${list.map(r => `
       <li><button class="card" data-id="${esc(r.id)}">
         <div class="card-top"><h3>${esc(r.cliente || "Cliente sin nombre")}</h3><span class="pill ${stCls(estadoInf(r))}">${esc(estadoInf(r))}</span></div>
-        <div class="sub">${esc(r.centro || "Sin centro")} · ${esc(fmtDate(r.fecha))}</div>
+        <div class="sub">${esc(r.centro || "Sin centro")} · ${esc(fmtDate(r.fecha))}${horario(r) ? " · " + esc(horario(r)) : ""}</div>
         <div class="signed ${r.firma ? "ok" : ""}">${r.firma ? "Firmado por " + esc(r.firmaNombre || "cliente") : "Pendiente de firma"}</div>
         <div class="row">${lights(r)}<span class="tag">${esc(r.tipoVisita || "")}${r.asesor ? " · " + esc(r.asesor) : ""}</span></div>
       </button></li>`).join("")}
@@ -491,7 +497,8 @@ function renderList(){
 
 /* ---------- Vista: formulario ---------- */
 function blank(){
-  return { cliente:"", centro:"", fecha:today(), asesor:ls.get(LS_ASESOR,"Luis Maldonado"), tipoVisita:"Seguimiento", interlocutores:"",
+  const d = new Date();
+  return { horaEntrada:String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0"), horaSalida:"", cliente:"", centro:"", fecha:today(), asesor:ls.get(LS_ASESOR,"Luis Maldonado"), tipoVisita:"Seguimiento", interlocutores:"",
     areas:Object.fromEntries(AREAS.map(([k]) => [k,{val:"",obs:""}])),
     incidencias:[], pintores:"", aprendices:"",
     consumos:Object.fromEntries(PRODUCTOS.map(([k]) => [k,{val:"",obs:""}])) };
@@ -545,6 +552,11 @@ function renderForm(id){
           <label class="f">Fecha acción<input type="date" name="fecha" value="${esc(r.fecha)}"></label>
           <label class="f">Tipo de visita<select name="tipoVisita">${TIPOS.map(t => `<option ${r.tipoVisita===t?"selected":""}>${t}</option>`).join("")}</select></label>
         </div>
+        <div class="grid2">
+          <label class="f">Hora de entrada<span class="timebtn"><input type="time" name="horaEntrada" value="${esc(r.horaEntrada)}"><button type="button" data-now="horaEntrada">Ahora</button></span></label>
+          <label class="f">Hora de salida<span class="timebtn"><input type="time" name="horaSalida" value="${esc(r.horaSalida)}"><button type="button" data-now="horaSalida">Ahora</button></span></label>
+        </div>
+        <div class="total"><span>Duración de la visita</span><b id="dur">—</b></div>
         <label class="f">Asesor técnico<input name="asesor" value="${esc(r.asesor)}"></label>
         <label class="f">Interlocutores<input name="interlocutores" value="${esc(r.interlocutores)}" placeholder="Jefe de taller, gerente…"></label>
       </div></section>
@@ -599,7 +611,17 @@ function renderForm(id){
   const f = document.getElementById("f");
   const incs = document.getElementById("incs");
   const tot = document.getElementById("tot");
-  const updTot = () => { tot.textContent = (+f.pintores.value||0) + (+f.aprendices.value||0); };
+  const durEl = document.getElementById("dur");
+  const updTot = () => {
+    tot.textContent = (+f.pintores.value||0) + (+f.aprendices.value||0);
+    const h = { horaEntrada:f.horaEntrada.value, horaSalida:f.horaSalida.value };
+    durEl.textContent = duracion(h) || (h.horaEntrada && h.horaSalida ? "Revisa las horas" : "—");
+  };
+  f.addEventListener("click", e => {
+    const b = e.target.closest("[data-now]"); if (!b) return;
+    const d = new Date(); f[b.dataset.now].value = String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0");
+    updTot(); saveDraft();
+  });
   updTot();
   const wrapOtra = document.getElementById("wrapOtra");
   document.getElementById("selMarca").addEventListener("change", e => { wrapOtra.hidden = e.target.value !== OTRA; if (!wrapOtra.hidden) f.marcaOtra.focus(); });
@@ -635,7 +657,7 @@ function renderForm(id){
     const val = n => f.querySelector(`[name="${n}"]:checked`)?.value ?? "";
     return {
       cliente:f.cliente.value.trim(), centro:f.centro.value.trim(), fecha:f.fecha.value, asesor:f.asesor.value.trim(),
-      tipoVisita:f.tipoVisita.value, interlocutores:f.interlocutores.value.trim(),
+      tipoVisita:f.tipoVisita.value, horaEntrada:f.horaEntrada.value, horaSalida:f.horaSalida.value, interlocutores:f.interlocutores.value.trim(),
       areas:Object.fromEntries(AREAS.map(([k]) => [k,{ val:val("a_"+k), obs:f["ao_"+k].value.trim() }])),
       incidencias:[...incs.querySelectorAll(".inc")].map(el => ({ ...Object.fromEntries([...el.querySelectorAll("[data-k]")].filter(x => !x.closest("[hidden]")).map(x => [x.dataset.k, x.value.trim()])), notificada:+el.dataset.notif || null })),
       pintores:f.pintores.value, aprendices:f.aprendices.value,
@@ -671,6 +693,7 @@ function renderForm(id){
     data.estadoInf = prev ? estadoInf(prev) : "Pendiente";
     data.seguimiento = prev ? [...(prev.seguimiento || []), { ts:now, nota:"Informe modificado" }] : [{ ts:now, estado:"Pendiente", nota:"Informe creado" }];
     if (!data.cliente){ f.cliente.focus(); toast("Indica el cliente para guardar"); return; }
+    if (data.horaEntrada && data.horaSalida && toMin(data.horaSalida) < toMin(data.horaEntrada)){ f.horaSalida.focus(); toast("La hora de salida es anterior a la de entrada"); return; }
     if (data.marca === OTRA && !data.marcaOtra){ f.marcaOtra.focus(); toast("Escribe la marca de pintura"); return; }
     if (data.firma && !data.firmaNombre){ f.firmaNombre.focus(); toast("Indica el nombre de quien firma"); return; }
     e.target.disabled = true;
@@ -715,6 +738,7 @@ function renderDetail(id){
     </div></section>
     <section class="sec"><h2>1. Acción técnica</h2><div class="sec-body">
       <div class="kv">
+        <div>Horario</div><div>${esc(horario(r) || "—")}${duracion(r) ? ` <span style="color:var(--muted)">(${esc(duracion(r))})</span>` : ""}</div>
         <div>Asesor técnico</div><div>${esc(r.asesor || "—")}</div>
         <div>Tipo de visita</div><div>${esc(r.tipoVisita || "—")}</div>
         <div>Interlocutores</div><div>${esc(r.interlocutores || "—")}</div>
@@ -775,7 +799,7 @@ let downloads = null;
 btnExport.addEventListener("click", async () => {
   if (!window.XLSX) return;
   const rows = S.items.map(r => {
-    const o = { "ID":r.id, "Estado del informe":estadoInf(r), "Fecha":r.fecha, "Cliente":r.cliente, "Centro / instalación":r.centro, "Asesor técnico":r.asesor, "Tipo de visita":r.tipoVisita, "Interlocutores":r.interlocutores };
+    const o = { "ID":r.id, "Estado del informe":estadoInf(r), "Fecha":r.fecha, "Hora entrada":r.horaEntrada || "", "Hora salida":r.horaSalida || "", "Duración (min)":(duracion(r) ? toMin(r.horaSalida) - toMin(r.horaEntrada) : ""), "Cliente":r.cliente, "Centro / instalación":r.centro, "Asesor técnico":r.asesor, "Tipo de visita":r.tipoVisita, "Interlocutores":r.interlocutores };
     AREAS.forEach(([k,l]) => { o[l+" · Valoración"] = VAL_AREA[r.areas?.[k]?.val] || ""; o[l+" · Observación"] = r.areas?.[k]?.obs || ""; });
     o["Pintores"] = +r.pintores || 0; o["Aprendices"] = +r.aprendices || 0; o["Total plantilla"] = o["Pintores"] + o["Aprendices"];
     PRODUCTOS.forEach(([k,l]) => { o["Otras marcas "+l+" · Valoración"] = VAL_CONS[r.consumos?.[k]?.val] || ""; o["Otras marcas "+l+" · Observación"] = r.consumos?.[k]?.obs || ""; });
