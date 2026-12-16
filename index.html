@@ -379,8 +379,11 @@ const incLines = x => [
 const toMin = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t||""); return m ? +m[1]*60 + +m[2] : null; };
 const duracion = r => { const a = toMin(r.horaEntrada), b = toMin(r.horaSalida); if (a == null || b == null || b < a) return ""; const d = b - a; return `${Math.floor(d/60)} h ${String(d%60).padStart(2,"0")} min`; };
 const horario = r => r.horaEntrada || r.horaSalida ? `${r.horaEntrada || "—"} – ${r.horaSalida || "—"}` : "";
+const ultimoDe = (cliente, campo) => { const k = norm(cliente); if (!k) return ""; const r = S.items.find(x => norm(x.cliente) === k && x[campo]); return r ? r[campo] : ""; };
+const valoresDe = campo => [...new Set(S.items.map(x => String(x[campo] || "").trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b, "es"));
 const cabecera = r => ["Cliente: " + (r.cliente||""), "Centro: " + (r.centro||"—"), "Fecha de la visita: " + fmtDate(r.fecha), "Horario: " + (horario(r) || "—") + (duracion(r) ? " (" + duracion(r) + ")" : ""),
-  "Asesor técnico: " + (r.asesor||"—"), "Tipo de visita: " + (r.tipoVisita||"—"), "Interlocutores: " + (r.interlocutores||"—")];
+  "Asesor técnico: " + (r.asesor||"—"), "Tipo de visita: " + (r.tipoVisita||"—"), "Interlocutores: " + (r.interlocutores||"—"),
+  "Comercial: " + (r.comercial||"—"), "Gestor de residuos: " + (r.gestorResiduos||"—")];
 function mailIncidencias(r, list){
   return { asunto:`Incidencias ${r.cliente || ""} · ${fmtDate(r.fecha)}`,
     mensaje:["Nuevas incidencias registradas en visita técnica", "", ...cabecera(r), "", ...list.flatMap(incLines)].join("\n") };
@@ -459,7 +462,7 @@ function renderList(){
   barSlot.innerHTML = "";
   btnExport.hidden = !(S.items.length && window.XLSX);
   const q = search.trim().toLowerCase();
-  const list = S.items.filter(r => (filtroEstado === "todos" || estadoInf(r) === filtroEstado) && (!q || [r.cliente,r.centro,r.asesor,r.tipoVisita,r.interlocutores,marcaTxt(r)].join(" ").toLowerCase().includes(q)));
+  const list = S.items.filter(r => (filtroEstado === "todos" || estadoInf(r) === filtroEstado) && (!q || [r.cliente,r.centro,r.asesor,r.tipoVisita,r.interlocutores,r.comercial,r.gestorResiduos,marcaTxt(r)].join(" ").toLowerCase().includes(q)));
   const nEst = e => S.items.filter(r => estadoInf(r) === e).length;
   let notes = "";
   if (S.mode === "loading") notes = `<div class="note">${S.slow ? "No se puede conectar con la base de datos todavía. Sigue intentándolo…" : "Cargando informes…"}</div>`;
@@ -471,7 +474,7 @@ function renderList(){
   app.innerHTML = `
     ${notes}
     <div class="toolbar">
-      <input class="search" id="q" type="search" placeholder="Buscar cliente, centro, asesor…" value="${esc(search)}" aria-label="Buscar informes">
+      <input class="search" id="q" type="search" placeholder="Buscar cliente, centro, comercial…" value="${esc(search)}" aria-label="Buscar informes">
       ${canWrite ? `<button class="btn primary" id="btnNew">Nuevo informe</button>` : ""}
     </div>
     ${S.items.length ? `<div class="chips" id="chips"><button data-f="todos" class="${filtroEstado==="todos"?"on":""}">Todos (${S.items.length})</button>${ESTADOS_INF.map(e => `<button data-f="${e}" class="${filtroEstado===e?"on":""}">${e} (${nEst(e)})</button>`).join("")}</div>
@@ -559,6 +562,10 @@ function renderForm(id){
         <div class="total"><span>Duración de la visita</span><b id="dur">—</b></div>
         <label class="f">Asesor técnico<input name="asesor" value="${esc(r.asesor)}"></label>
         <label class="f">Interlocutores<input name="interlocutores" value="${esc(r.interlocutores)}" placeholder="Jefe de taller, gerente…"></label>
+        <label class="f">Comercial<input name="comercial" value="${esc(r.comercial)}" autocomplete="off" list="dl-comerciales"></label>
+        <datalist id="dl-comerciales">${valoresDe("comercial").map(v => `<option value="${esc(v)}">`).join("")}</datalist>
+        <label class="f">Gestor de residuos<input name="gestorResiduos" value="${esc(r.gestorResiduos)}" autocomplete="off" list="dl-gestores" placeholder="Empresa que gestiona sus residuos"></label>
+        <datalist id="dl-gestores">${valoresDe("gestorResiduos").map(v => `<option value="${esc(v)}">`).join("")}</datalist>
       </div></section>
 
       <section class="sec"><h2>2. Diagnóstico general por áreas</h2><div class="sec-body">
@@ -611,6 +618,10 @@ function renderForm(id){
   const f = document.getElementById("f");
   const incs = document.getElementById("incs");
   const tot = document.getElementById("tot");
+  f.cliente.addEventListener("change", () => {
+    ["comercial","gestorResiduos","centro"].forEach(c => { if (!f[c].value.trim()){ const v = ultimoDe(f.cliente.value, c); if (v) f[c].value = v; } });
+    saveDraft();
+  });
   const durEl = document.getElementById("dur");
   const updTot = () => {
     tot.textContent = (+f.pintores.value||0) + (+f.aprendices.value||0);
@@ -658,6 +669,7 @@ function renderForm(id){
     return {
       cliente:f.cliente.value.trim(), centro:f.centro.value.trim(), fecha:f.fecha.value, asesor:f.asesor.value.trim(),
       tipoVisita:f.tipoVisita.value, horaEntrada:f.horaEntrada.value, horaSalida:f.horaSalida.value, interlocutores:f.interlocutores.value.trim(),
+      comercial:f.comercial.value.trim(), gestorResiduos:f.gestorResiduos.value.trim(),
       areas:Object.fromEntries(AREAS.map(([k]) => [k,{ val:val("a_"+k), obs:f["ao_"+k].value.trim() }])),
       incidencias:[...incs.querySelectorAll(".inc")].map(el => ({ ...Object.fromEntries([...el.querySelectorAll("[data-k]")].filter(x => !x.closest("[hidden]")).map(x => [x.dataset.k, x.value.trim()])), notificada:+el.dataset.notif || null })),
       pintores:f.pintores.value, aprendices:f.aprendices.value,
@@ -742,6 +754,8 @@ function renderDetail(id){
         <div>Asesor técnico</div><div>${esc(r.asesor || "—")}</div>
         <div>Tipo de visita</div><div>${esc(r.tipoVisita || "—")}</div>
         <div>Interlocutores</div><div>${esc(r.interlocutores || "—")}</div>
+        <div>Comercial</div><div>${esc(r.comercial || "—")}</div>
+        <div>Gestor de residuos</div><div>${esc(r.gestorResiduos || "—")}</div>
       </div></div></section>
     <section class="sec"><h2>2. Diagnóstico general por áreas</h2><div class="sec-body" style="gap:0">
       ${AREAS.map(([k,l]) => { const a = r.areas?.[k] || {}; return `<div class="drow"><div class="h"><span>${l}</span><span class="pill ${a.val!==""&&a.val!=null?"v"+a.val:""}">${esc(VAL_AREA[a.val] || "Sin valorar")}</span></div>${a.obs?`<p>${esc(a.obs)}</p>`:""}</div>`; }).join("")}
@@ -799,7 +813,7 @@ let downloads = null;
 btnExport.addEventListener("click", async () => {
   if (!window.XLSX) return;
   const rows = S.items.map(r => {
-    const o = { "ID":r.id, "Estado del informe":estadoInf(r), "Fecha":r.fecha, "Hora entrada":r.horaEntrada || "", "Hora salida":r.horaSalida || "", "Duración (min)":(duracion(r) ? toMin(r.horaSalida) - toMin(r.horaEntrada) : ""), "Cliente":r.cliente, "Centro / instalación":r.centro, "Asesor técnico":r.asesor, "Tipo de visita":r.tipoVisita, "Interlocutores":r.interlocutores };
+    const o = { "ID":r.id, "Estado del informe":estadoInf(r), "Fecha":r.fecha, "Hora entrada":r.horaEntrada || "", "Hora salida":r.horaSalida || "", "Duración (min)":(duracion(r) ? toMin(r.horaSalida) - toMin(r.horaEntrada) : ""), "Cliente":r.cliente, "Centro / instalación":r.centro, "Asesor técnico":r.asesor, "Tipo de visita":r.tipoVisita, "Interlocutores":r.interlocutores, "Comercial":r.comercial || "", "Gestor de residuos":r.gestorResiduos || "" };
     AREAS.forEach(([k,l]) => { o[l+" · Valoración"] = VAL_AREA[r.areas?.[k]?.val] || ""; o[l+" · Observación"] = r.areas?.[k]?.obs || ""; });
     o["Pintores"] = +r.pintores || 0; o["Aprendices"] = +r.aprendices || 0; o["Total plantilla"] = o["Pintores"] + o["Aprendices"];
     PRODUCTOS.forEach(([k,l]) => { o["Otras marcas "+l+" · Valoración"] = VAL_CONS[r.consumos?.[k]?.val] || ""; o["Otras marcas "+l+" · Observación"] = r.consumos?.[k]?.obs || ""; });
@@ -832,6 +846,8 @@ btnExport.addEventListener("click", async () => {
     yrs.forEach(y => { o["Visitas " + y] = c.informes.filter(r => yearOf(r) === y).length; });
     o["Total visitas"] = c.informes.length; o["Última visita"] = c.ultima || "";
     o["Marca de pintura (última)"] = marcaTxt(c.informes.find(r => r.marca) || {});
+    o["Comercial"] = (c.informes.find(r => r.comercial) || {}).comercial || "";
+    o["Gestor de residuos"] = (c.informes.find(r => r.gestorResiduos) || {}).gestorResiduos || "";
     o["Incidencias totales"] = c.incTot; o["Incidencias abiertas"] = c.abiertas;
     return o;
   });
@@ -915,9 +931,10 @@ function renderCliente(key){
   const incs = c.informes.flatMap(r => (r.incidencias || []).map((x,i) => ({ ...x, ref:pad2(i), fecha:r.fecha, informe:r.id })));
   const shown = cliIncFilter === "abiertas" ? incs.filter(x => x.estado !== "Resuelta") : incs;
   const ultMarca = marcaTxt(c.informes.find(r => r.marca) || {});
+  const ultCom = (c.informes.find(r => r.comercial) || {}).comercial || "", ultGes = (c.informes.find(r => r.gestorResiduos) || {}).gestorResiduos || "";
   app.innerHTML = `
     <button class="link" id="back">‹ Clientes</button>
-    <div class="dhead"><h2>${esc(c.nombre)}</h2><p>${esc([...c.centros].join(", ") || "Sin centro")}${ultMarca ? " · Pintura: " + esc(ultMarca) : ""}</p></div>
+    <div class="dhead"><h2>${esc(c.nombre)}</h2><p>${esc([...c.centros].join(", ") || "Sin centro")}${ultMarca ? " · Pintura: " + esc(ultMarca) : ""}</p>${ultCom || ultGes ? `<p>${ultCom ? "Comercial: " + esc(ultCom) : ""}${ultCom && ultGes ? " · " : ""}${ultGes ? "Gestor de residuos: " + esc(ultGes) : ""}</p>` : ""}</div>
     <div style="height:14px"></div>
     <div class="stats four">
       <div><b>${byYear[thisY] || 0}</b><span>visitas en ${thisY}</span></div>
