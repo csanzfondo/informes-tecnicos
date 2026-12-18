@@ -377,8 +377,17 @@ const incLines = x => [
   `Importancia: ${impOf(x)||"—"} · Estado: ${x.estado||"—"}`, ""
 ];
 const toMin = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t||""); return m ? +m[1]*60 + +m[2] : null; };
-const duracion = r => { const a = toMin(r.horaEntrada), b = toMin(r.horaSalida); if (a == null || b == null || b < a) return ""; const d = b - a; return `${Math.floor(d/60)} h ${String(d%60).padStart(2,"0")} min`; };
-const horario = r => r.horaEntrada || r.horaSalida ? `${r.horaEntrada || "—"} – ${r.horaSalida || "—"}` : "";
+const dayNum = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d||""); return m ? Date.UTC(+m[1], +m[2]-1, +m[3]) / 86400000 : null; };
+const diaE = r => r.diaEntrada || r.fecha || "";
+const diaS = r => r.diaSalida || diaE(r);
+/* minutos entre entrada y salida (admite visitas de varios días); null si faltan datos o salida < entrada */
+const durMin = r => { const a = toMin(r.horaEntrada), b = toMin(r.horaSalida), da = dayNum(diaE(r)), db = dayNum(diaS(r));
+  if (a == null || b == null || da == null || db == null) return null; const d = (db - da) * 1440 + b - a; return d < 0 ? null : d; };
+const duracion = r => { const d = durMin(r); if (d == null) return ""; const dd = Math.floor(d/1440), h = Math.floor(d%1440/60), m = d%60;
+  return `${dd ? dd + (dd === 1 ? " día " : " días ") : ""}${h} h ${String(m).padStart(2,"0")} min`; };
+const ddmm = d => d ? d.slice(8,10) + "/" + d.slice(5,7) : "";
+const horario = r => { if (!r.horaEntrada && !r.horaSalida) return ""; const varios = diaS(r) !== diaE(r);
+  return varios ? `${ddmm(diaE(r))} ${r.horaEntrada || "—"} – ${ddmm(diaS(r))} ${r.horaSalida || "—"}` : `${r.horaEntrada || "—"} – ${r.horaSalida || "—"}`; };
 const ultimoDe = (cliente, campo) => { const k = norm(cliente); if (!k) return ""; const r = S.items.find(x => norm(x.cliente) === k && x[campo]); return r ? r[campo] : ""; };
 const valoresDe = campo => [...new Set(S.items.map(x => String(x[campo] || "").trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b, "es"));
 const cabecera = r => ["Cliente: " + (r.cliente||""), "Centro: " + (r.centro||"—"), "Fecha de la visita: " + fmtDate(r.fecha), "Horario: " + (horario(r) || "—") + (duracion(r) ? " (" + duracion(r) + ")" : ""),
@@ -559,6 +568,10 @@ function renderForm(id){
           <label class="f">Hora de entrada<span class="timebtn"><input type="time" name="horaEntrada" value="${esc(r.horaEntrada)}"><button type="button" data-now="horaEntrada">Ahora</button></span></label>
           <label class="f">Hora de salida<span class="timebtn"><input type="time" name="horaSalida" value="${esc(r.horaSalida)}"><button type="button" data-now="horaSalida">Ahora</button></span></label>
         </div>
+        <div class="grid2">
+          <label class="f">Día de entrada<input type="date" name="diaEntrada" value="${esc(r.diaEntrada || r.fecha)}"></label>
+          <label class="f">Día de salida<input type="date" name="diaSalida" value="${esc(r.diaSalida || r.diaEntrada || r.fecha)}"></label>
+        </div>
         <div class="total"><span>Duración de la visita</span><b id="dur">—</b></div>
         <label class="f">Asesor técnico<input name="asesor" value="${esc(r.asesor)}"></label>
         <label class="f">Interlocutores<input name="interlocutores" value="${esc(r.interlocutores)}" placeholder="Jefe de taller, gerente…"></label>
@@ -625,14 +638,23 @@ function renderForm(id){
   const durEl = document.getElementById("dur");
   const updTot = () => {
     tot.textContent = (+f.pintores.value||0) + (+f.aprendices.value||0);
-    const h = { horaEntrada:f.horaEntrada.value, horaSalida:f.horaSalida.value };
-    durEl.textContent = duracion(h) || (h.horaEntrada && h.horaSalida ? "Revisa las horas" : "—");
+    const h = { horaEntrada:f.horaEntrada.value, horaSalida:f.horaSalida.value, diaEntrada:f.diaEntrada.value, diaSalida:f.diaSalida.value, fecha:f.fecha.value };
+    durEl.textContent = duracion(h) || (h.horaEntrada && h.horaSalida ? "Revisa días y horas" : "—");
   };
   f.addEventListener("click", e => {
     const b = e.target.closest("[data-now]"); if (!b) return;
     const d = new Date(); f[b.dataset.now].value = String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0");
+    f[b.dataset.now === "horaEntrada" ? "diaEntrada" : "diaSalida"].value = today();
     updTot(); saveDraft();
   });
+  /* si cambia la fecha de la visita, los días que coincidían con ella la siguen */
+  let fechaPrev = f.fecha.value;
+  f.fecha.addEventListener("change", () => {
+    if (f.diaEntrada.value === fechaPrev || !f.diaEntrada.value) f.diaEntrada.value = f.fecha.value;
+    if (f.diaSalida.value === fechaPrev || !f.diaSalida.value) f.diaSalida.value = f.fecha.value;
+    fechaPrev = f.fecha.value; updTot(); saveDraft();
+  });
+  f.diaEntrada.addEventListener("change", () => { if (f.diaSalida.value && f.diaSalida.value < f.diaEntrada.value) f.diaSalida.value = f.diaEntrada.value; updTot(); });
   updTot();
   const wrapOtra = document.getElementById("wrapOtra");
   document.getElementById("selMarca").addEventListener("change", e => { wrapOtra.hidden = e.target.value !== OTRA; if (!wrapOtra.hidden) f.marcaOtra.focus(); });
@@ -668,7 +690,7 @@ function renderForm(id){
     const val = n => f.querySelector(`[name="${n}"]:checked`)?.value ?? "";
     return {
       cliente:f.cliente.value.trim(), centro:f.centro.value.trim(), fecha:f.fecha.value, asesor:f.asesor.value.trim(),
-      tipoVisita:f.tipoVisita.value, horaEntrada:f.horaEntrada.value, horaSalida:f.horaSalida.value, interlocutores:f.interlocutores.value.trim(),
+      tipoVisita:f.tipoVisita.value, horaEntrada:f.horaEntrada.value, horaSalida:f.horaSalida.value, diaEntrada:f.diaEntrada.value, diaSalida:f.diaSalida.value, interlocutores:f.interlocutores.value.trim(),
       comercial:f.comercial.value.trim(), gestorResiduos:f.gestorResiduos.value.trim(),
       areas:Object.fromEntries(AREAS.map(([k]) => [k,{ val:val("a_"+k), obs:f["ao_"+k].value.trim() }])),
       incidencias:[...incs.querySelectorAll(".inc")].map(el => ({ ...Object.fromEntries([...el.querySelectorAll("[data-k]")].filter(x => !x.closest("[hidden]")).map(x => [x.dataset.k, x.value.trim()])), notificada:+el.dataset.notif || null })),
@@ -705,7 +727,8 @@ function renderForm(id){
     data.estadoInf = prev ? estadoInf(prev) : "Pendiente";
     data.seguimiento = prev ? [...(prev.seguimiento || []), { ts:now, nota:"Informe modificado" }] : [{ ts:now, estado:"Pendiente", nota:"Informe creado" }];
     if (!data.cliente){ f.cliente.focus(); toast("Indica el cliente para guardar"); return; }
-    if (data.horaEntrada && data.horaSalida && toMin(data.horaSalida) < toMin(data.horaEntrada)){ f.horaSalida.focus(); toast("La hora de salida es anterior a la de entrada"); return; }
+    if (data.diaEntrada && data.diaSalida && data.diaSalida < data.diaEntrada){ f.diaSalida.focus(); toast("El día de salida es anterior al de entrada"); return; }
+    if (data.horaEntrada && data.horaSalida && durMin(data) == null){ f.horaSalida.focus(); toast("La salida es anterior a la entrada"); return; }
     if (data.marca === OTRA && !data.marcaOtra){ f.marcaOtra.focus(); toast("Escribe la marca de pintura"); return; }
     if (data.firma && !data.firmaNombre){ f.firmaNombre.focus(); toast("Indica el nombre de quien firma"); return; }
     e.target.disabled = true;
@@ -813,7 +836,7 @@ let downloads = null;
 btnExport.addEventListener("click", async () => {
   if (!window.XLSX) return;
   const rows = S.items.map(r => {
-    const o = { "ID":r.id, "Estado del informe":estadoInf(r), "Fecha":r.fecha, "Hora entrada":r.horaEntrada || "", "Hora salida":r.horaSalida || "", "Duración (min)":(duracion(r) ? toMin(r.horaSalida) - toMin(r.horaEntrada) : ""), "Cliente":r.cliente, "Centro / instalación":r.centro, "Asesor técnico":r.asesor, "Tipo de visita":r.tipoVisita, "Interlocutores":r.interlocutores, "Comercial":r.comercial || "", "Gestor de residuos":r.gestorResiduos || "" };
+    const o = { "ID":r.id, "Estado del informe":estadoInf(r), "Fecha":r.fecha, "Día entrada":(r.horaEntrada || r.diaEntrada) ? diaE(r) : "", "Hora entrada":r.horaEntrada || "", "Día salida":(r.horaSalida || r.diaSalida) ? diaS(r) : "", "Hora salida":r.horaSalida || "", "Duración (min)":durMin(r) ?? "", "Cliente":r.cliente, "Centro / instalación":r.centro, "Asesor técnico":r.asesor, "Tipo de visita":r.tipoVisita, "Interlocutores":r.interlocutores, "Comercial":r.comercial || "", "Gestor de residuos":r.gestorResiduos || "" };
     AREAS.forEach(([k,l]) => { o[l+" · Valoración"] = VAL_AREA[r.areas?.[k]?.val] || ""; o[l+" · Observación"] = r.areas?.[k]?.obs || ""; });
     o["Pintores"] = +r.pintores || 0; o["Aprendices"] = +r.aprendices || 0; o["Total plantilla"] = o["Pintores"] + o["Aprendices"];
     PRODUCTOS.forEach(([k,l]) => { o["Otras marcas "+l+" · Valoración"] = VAL_CONS[r.consumos?.[k]?.val] || ""; o["Otras marcas "+l+" · Observación"] = r.consumos?.[k]?.obs || ""; });
